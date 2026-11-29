@@ -463,7 +463,17 @@ class SyncManagerTest {
         Files.delete(dir(b).resolve("b.md"));
         write(a, "b.md", "kept too\n");
         assertOk(sync(a));
+        // b's edits committed and dates read before the sync (as the app does at
+        // launch), then only the new commits: the merge and a's commit
+        b.commit();
+        b.lastEdits();
         assertOk(sync(b));
+        // the other side's delete doesn't make the kept notes lose their dates
+        assertTrue(b.lastEdits().containsKey("a.md"));
+        assertTrue(b.lastEdits().containsKey("b.md"));
+        try (GitRepo reread = GitRepo.open(dir(b), TestGit.NAME, TestGit.EMAIL, clock)) {
+            assertEquals(b.lastEdits(), reread.lastEdits());
+        }
         assertEquals("kept\n", read(b, "a.md"));
         assertEquals("kept too\n", read(b, "b.md"));
         assertEquals("Merge remote changes\n\nKeep a.md, deleted on one side\nKeep b.md, deleted on one side\n",

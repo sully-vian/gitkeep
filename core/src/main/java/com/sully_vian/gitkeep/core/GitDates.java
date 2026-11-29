@@ -52,8 +52,11 @@ final class GitDates {
 
     /**
      * Reads the commits made since the last update, oldest first, so that later
-     * changes win. Each commit is compared with its first parent only: a merge's
-     * changes count at the merge's own time.
+     * changes win. Only the first-parent line is walked, each commit compared
+     * with its first parent: a merge's changes count at the merge's own time.
+     * The other side's commits are never read on their own: once the dates are
+     * past the commit before a merge, one of them deleting a note that the merge
+     * kept would make it lose its dates.
      */
     void update(Repository repository) throws IOException {
         ObjectId head = repository.resolve(Constants.HEAD);
@@ -62,6 +65,7 @@ final class GitDates {
         }
         int commits = 0;
         try (RevWalk walk = new RevWalk(repository)) {
+            walk.setFirstParent(true);
             walk.markStart(walk.parseCommit(head));
             if (upTo != null) {
                 walk.markUninteresting(walk.parseCommit(upTo));
