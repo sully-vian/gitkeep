@@ -15,7 +15,7 @@ A note is a file, and the app works like a file system: nothing is read from a n
 - **Content:** the whole file, as UTF-8, written exactly as typed. A YAML header or `#tags` are just text. A file that isn't valid UTF-8 (an image…) opens read-only, so that saving can't lose what a text field can't hold.
 - **Dates** come from git: the last edit is the time of the last commit changing the file, the creation the time of the commit that added it, following renames. A note never committed has no date.
 
-A name is refused when it is empty, contains `/`, starts with `.`, or is taken in its folder (case-sensitive, as on Linux: the repository is meant for Linux, Android and WSL). A refused name is never used, nor changed into another: the note keeps its name. A new note is first named after its creation time, `YYYYMMDD-HHMMSS`, and is refused if that name is taken.
+A name is refused when it is empty, contains `/`, starts with `.`, is longer than 255 bytes (the file system's limit), or is taken in its folder by a note or a folder (case-sensitive, as on Linux: the repository is meant for Linux, Android and WSL). A refused name is never used, nor changed into another: the note keeps its name. A new note is first named after its creation time, `YYYYMMDD-HHMMSS`, and is refused if that name is taken.
 
 Two devices can still create the same path before they sync; their merge joins the two files (see "Conflicts").
 

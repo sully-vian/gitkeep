@@ -8,8 +8,10 @@ import java.nio.charset.CharsetDecoder;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
@@ -45,9 +47,7 @@ public final class NoteStore {
 
     private static final Logger LOG = Logger.getLogger(NoteStore.class.getName());
 
-    private static final String EXTENSION = ".md";
-
-    /** A new note's file name, without extension: "20261117-143052". */
+    /** A new note's file name: "20261117-143052". */
     private static final DateTimeFormatter NAME_FORMAT = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
 
 
@@ -212,10 +212,63 @@ public final class NoteStore {
         }
     }
 
+    /** Why a name can't be used. */
+    public enum NameProblem {
+        EMPTY,
+        /** "/" separates folders: it can't be in a name. */
+        SLASH,
+        /** A name starting with "." would make the note hidden. */
+        HIDDEN,
+        /** More than the 255 bytes (UTF-8) a file name can have on Linux and Android. */
+        TOO_LONG,
+        /** Another file or folder of the same folder has this name (case-sensitive). */
+        TAKEN
+    }
+
+    /** The longest file name Linux and Android accept, in bytes. */
+    private static final int MAX_NAME_BYTES = 255;
+
     /**
-     * A free file name for a new note: its creation time, "YYYYMMDD-HHMMSS.md",
-     * then "-2", "-3"… before the extension when that name is taken (by any file
-     * or folder).
+     * Why a name can't be given to a note of a folder, or null when it can.
+     *
+     * @param tag  the folder, "" for the root
+     * @param name the file name, extension included
+     */
+    public @Nullable NameProblem checkName(String tag, String name) {
+        NameProblem problem = checkName(name);
+        if (problem != null) {
+            return problem;
+        }
+        if (!tag.isEmpty() && !isNotePath(tag)) {
+            throw new IllegalArgumentException("not a note folder");
+        }
+        return Files.exists(dir.resolve(tag.isEmpty() ? name : tag + "/" + name), LinkOption.NOFOLLOW_LINKS)
+                ? NameProblem.TAKEN
+                : null;
+    }
+
+    /** The rules that don't depend on the folder; null when the name follows them. */
+    static @Nullable NameProblem checkName(String name) {
+        if (name.isEmpty()) {
+            return NameProblem.EMPTY;
+        }
+        if (name.contains("/")) {
+            return NameProblem.SLASH;
+        }
+        if (name.startsWith(".")) {
+            return NameProblem.HIDDEN;
+        }
+        if (name.getBytes(StandardCharsets.UTF_8).length > MAX_NAME_BYTES) {
+            return NameProblem.TOO_LONG;
+        }
+        return null;
+    }
+
+    /**
+     * A new note's first path, at the root: its creation time,
+     * "YYYYMMDD-HHMMSS", without extension. Null when that name is taken (a note
+     * created in the same second): the new note is then refused, never named
+     * otherwise.
      *
      * <p>
      * The time is read as written in {@code createdAt}, in its own offset, not
@@ -225,13 +278,43 @@ public final class NoteStore {
      * <p>
      * The name is free when this returns; write the note right away.
      */
-    public String newPath(OffsetDateTime createdAt) {
-        String base = NAME_FORMAT.format(createdAt);
-        String name = base + EXTENSION;
-        for (int suffix = 2; Files.exists(dir.resolve(name)); suffix++) {
-            name = base + "-" + suffix + EXTENSION;
+    public @Nullable String newPath(OffsetDateTime createdAt) {
+        String name = NAME_FORMAT.format(createdAt);
+        return checkName("", name) == null ? name : null;
+    }
+
+    /**
+     * Moves a note: a new name, a new folder, or both. Creates the folders it
+     * needs, and removes those it leaves empty. Never replaces anything.
+     *
+     * @throws IllegalArgumentException   when a path isn't one of a note of this
+     *                                    folder
+     * @throws FileAlreadyExistsException when {@code to} is taken
+     * @throws IOException                when the file can't be moved; it's then
+     *                                    where it was
+     */
+    public void move(String from, String to) throws IOException {
+        Path source = resolve(from);
+        Path target = resolve(to);
+        Note destination = new Note(to);
+        NameProblem problem = checkName(destination.name());
+        if (problem != null) {
+            throw new IllegalArgumentException("not a note name: " + problem);
         }
-        return name;
+        if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
+            throw new FileAlreadyExistsException("note path taken");
+        }
+        Files.createDirectories(Objects.requireNonNull(target.getParent()));
+        try {
+            // without REPLACE_EXISTING: fails rather than replace a file that
+            // appeared since the check
+            Files.move(source, target);
+        } catch (IOException e) {
+            removeEmptyFolders(target.getParent());
+            throw e;
+        }
+        LOG.info("moved a note");
+        removeEmptyFolders(source.getParent());
     }
 
     /**

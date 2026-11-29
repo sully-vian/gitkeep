@@ -158,13 +158,22 @@ public class NoteActivity extends AppCompatActivity {
     }
 
     /**
-     * Runs on the I/O thread: picks a free file name from the current time (the
-     * note's creation time), and starts from an empty note with that name.
-     * Nothing is written.
+     * Runs on the I/O thread: names the note after the current time (its
+     * creation time), and starts from an empty note with that name. Nothing is
+     * written. A name already taken (a note created in the same second) refuses
+     * the new note.
      */
     private void startNewNote() {
         String path = store.newPath(OffsetDateTime.now());
-        LOG.info("new note " + path);
+        if (path == null) {
+            LOG.info("new note refused: its name is taken");
+            runOnUiThread(() -> {
+                Toast.makeText(this, R.string.new_note_taken, Toast.LENGTH_LONG).show();
+                finish();
+            });
+            return;
+        }
+        LOG.info("new note");
         Note empty = new Note(path);
         runOnUiThread(() -> {
             saved = empty;

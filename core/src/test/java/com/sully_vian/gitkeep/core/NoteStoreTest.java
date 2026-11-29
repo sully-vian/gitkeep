@@ -3,11 +3,13 @@ package com.sully_vian.gitkeep.core;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.OffsetDateTime;
@@ -258,63 +260,143 @@ class NoteStoreTest {
         assertThrows(IllegalArgumentException.class, () -> new NoteStore(dir).delete(path));
     }
 
+    // --- names
+
+    @Test
+    void freeNameIsFine() throws IOException {
+        file("work/a.md", "");
+        NoteStore store = new NoteStore(dir);
+        assertNull(store.checkName("", "Groceries.md"));
+        assertNull(store.checkName("work", "b.md"));
+        // a name taken in another folder is free here
+        assertNull(store.checkName("", "a.md"));
+        assertNull(store.checkName("home", "a.md"));
+        // anything else is allowed, as on Linux
+        assertNull(store.checkName("", "a b\\c:*?\"<>|. "));
+    }
+
+    @Test
+    void nameProblems() throws IOException {
+        file("work/a.md", "");
+        NoteStore store = new NoteStore(dir);
+        assertEquals(NoteStore.NameProblem.EMPTY, store.checkName("", ""));
+        assertEquals(NoteStore.NameProblem.SLASH, store.checkName("", "a/b"));
+        assertEquals(NoteStore.NameProblem.HIDDEN, store.checkName("", ".a"));
+        assertEquals(NoteStore.NameProblem.HIDDEN, store.checkName("", ".."));
+        assertEquals(NoteStore.NameProblem.TOO_LONG, store.checkName("", "é".repeat(128)));
+        assertNull(store.checkName("", "a".repeat(255)));
+        assertEquals(NoteStore.NameProblem.TAKEN, store.checkName("work", "a.md"));
+        // a folder takes the name too
+        assertEquals(NoteStore.NameProblem.TAKEN, store.checkName("", "work"));
+    }
+
+    @Test
+    void namesAreCaseSensitive() throws IOException {
+        file("Todo.md", "");
+        assertNull(new NoteStore(dir).checkName("", "todo.md"));
+    }
+
+    // --- move
+
+    @Test
+    void moveRenames() throws IOException {
+        file("a.md", "x");
+        NoteStore store = new NoteStore(dir);
+        store.move("a.md", "b.txt");
+        assertEquals(List.of("b.txt"), allFiles());
+        assertEquals("x", store.read("b.txt").content());
+    }
+
+    @Test
+    void moveToAnotherFolderCreatesItAndRemovesTheEmptyOne() throws IOException {
+        file("work/a.md", "x");
+        NoteStore store = new NoteStore(dir);
+        store.move("work/a.md", "home/lists/a.md");
+        assertEquals(List.of("home", "home/lists", "home/lists/a.md"), allFiles());
+    }
+
+    @Test
+    void moveNeverReplaces() throws IOException {
+        file("a.md", "a");
+        file("b.md", "b");
+        NoteStore store = new NoteStore(dir);
+        assertThrows(FileAlreadyExistsException.class, () -> store.move("a.md", "b.md"));
+        assertEquals("a", store.read("a.md").content());
+        assertEquals("b", store.read("b.md").content());
+    }
+
+    @Test
+    void moveOntoAFolderIsRefused() throws IOException {
+        file("a.md", "a");
+        file("work/b.md", "b");
+        assertThrows(FileAlreadyExistsException.class, () -> new NoteStore(dir).move("a.md", "work"));
+    }
+
+    @Test
+    void failedMoveLeavesNoNewFolder() throws IOException {
+        file("a.md", "a");
+        NoteStore store = new NoteStore(dir);
+        assertThrows(IOException.class, () -> store.move("missing.md", "work/b.md"));
+        assertEquals(List.of("a.md"), allFiles());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "../b", ".b", "work/.b", "" })
+    void moveOutsideTheNotesIsRefused(String to) throws IOException {
+        file("a.md", "a");
+        assertThrows(IllegalArgumentException.class, () -> new NoteStore(dir).move("a.md", to));
+        assertEquals(List.of("a.md"), allFiles());
+    }
+
+    @Test
+    void moveTooLongIsRefused() throws IOException {
+        file("a.md", "a");
+        assertThrows(IllegalArgumentException.class, () -> new NoteStore(dir).move("a.md", "é".repeat(128)));
+    }
+
     // --- newPath
 
     private static final OffsetDateTime CREATED = OffsetDateTime.parse("2026-11-17T14:30:52+01:00");
 
     @Test
-    void newPathIsTheCreationTime() {
-        assertEquals("20261117-143052.md", new NoteStore(dir).newPath(CREATED));
+    void newPathIsTheCreationTimeWithoutExtension() {
+        assertEquals("20261117-143052", new NoteStore(dir).newPath(CREATED));
     }
 
     @Test
     void newPathPadsWithZeros() {
         OffsetDateTime early = OffsetDateTime.parse("2026-01-02T03:04:05+01:00");
-        assertEquals("20260102-030405.md", new NoteStore(dir).newPath(early));
+        assertEquals("20260102-030405", new NoteStore(dir).newPath(early));
     }
 
     @Test
     void newPathKeepsTheOffsetsLocalTime() {
         // 23:30 in New York is already the next day in UTC: the name keeps 23:30
         OffsetDateTime evening = OffsetDateTime.parse("2026-11-17T23:30:00-05:00");
-        assertEquals("20261117-233000.md", new NoteStore(dir).newPath(evening));
+        assertEquals("20261117-233000", new NoteStore(dir).newPath(evening));
     }
 
     @Test
     void newPathInMissingFolder() {
-        assertEquals("20261117-143052.md", new NoteStore(dir.resolve("missing")).newPath(CREATED));
+        assertEquals("20261117-143052", new NoteStore(dir.resolve("missing")).newPath(CREATED));
     }
 
     @Test
-    void takenNameGetsASuffix() throws IOException {
+    void takenNewPathIsRefused() throws IOException {
+        file("20261117-143052", "");
+        assertNull(new NoteStore(dir).newPath(CREATED));
+    }
+
+    @Test
+    void sameTimeWithAnExtensionIsAnotherName() throws IOException {
         file("20261117-143052.md", "");
-        assertEquals("20261117-143052-2.md", new NoteStore(dir).newPath(CREATED));
-    }
-
-    @Test
-    void suffixesCountUp() throws IOException {
-        file("20261117-143052.md", "");
-        file("20261117-143052-2.md", "");
-        file("20261117-143052-3.md", "");
-        assertEquals("20261117-143052-4.md", new NoteStore(dir).newPath(CREATED));
-    }
-
-    @Test
-    void freeBaseNameWinsOverSuffixes() throws IOException {
-        file("20261117-143052-2.md", "");
-        assertEquals("20261117-143052.md", new NoteStore(dir).newPath(CREATED));
-    }
-
-    @Test
-    void folderTakesTheName() throws IOException {
-        Files.createDirectory(dir.resolve("20261117-143052.md"));
-        assertEquals("20261117-143052-2.md", new NoteStore(dir).newPath(CREATED));
+        assertEquals("20261117-143052", new NoteStore(dir).newPath(CREATED));
     }
 
     @Test
     void newPathIsAValidNotePath() throws IOException {
         NoteStore store = new NoteStore(dir);
-        String path = store.newPath(CREATED);
+        String path = Objects.requireNonNull(store.newPath(CREATED));
         store.write(new Note(path, "x"));
         assertEquals("x", store.read(path).content());
     }

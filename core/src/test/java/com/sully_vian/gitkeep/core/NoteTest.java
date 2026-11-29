@@ -56,6 +56,12 @@ class NoteTest {
     }
 
     @Test
+    void timestampsWithoutExtensionCountToo() {
+        assertEquals(List.of("20261120-100000", "20261110-100000.md", "a.md"),
+                sorted("a.md", "20261110-100000.md", "20261120-100000"));
+    }
+
+    @Test
     void timestampNamesInFoldersCountToo() {
         assertEquals(List.of("work/20261120-100000.md", "20261110-100000.md", "a.md"),
                 sorted("a.md", "20261110-100000.md", "work/20261120-100000.md"));

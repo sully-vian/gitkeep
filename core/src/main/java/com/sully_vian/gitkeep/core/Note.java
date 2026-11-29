@@ -20,8 +20,11 @@ import java.util.regex.Pattern;
  */
 public record Note(String path, String content, boolean readOnly) {
 
-    /** A file name made by the app: its creation time, maybe with a "-2" suffix. */
-    private static final Pattern TIMESTAMP_NAME = Pattern.compile("\\d{8}-\\d{6}(-\\d+)?\\.md");
+    /**
+     * A file name made by the app: its creation time. Older versions added ".md",
+     * and "-2" for a second note in the same second.
+     */
+    private static final Pattern TIMESTAMP_NAME = Pattern.compile("\\d{8}-\\d{6}(-\\d+)?(\\.md)?");
 
     /**
      * Newest first, by file name: names made by the app are creation times, so
