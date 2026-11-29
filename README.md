@@ -34,6 +34,7 @@ The note's body, in Markdown.
 - The body is everything after the closing `---`, without the blank line that follows it.
 - Files are UTF-8, with LF line endings and a final newline.
 - A file without a header is still a valid note: empty title, no tags.
+- A key written twice (what merging two edits of the same header line gives, see "Conflicts") loses neither value: two lists are joined, without repeats; two strings are joined with " / " (`title: "A"` and `title: "B"` read as the title "A / B"); anything else becomes a list of both values. The next save writes the key once.
 
 ### What is *not* stored in the file
 
@@ -91,13 +92,15 @@ The app uses [JGit](https://www.eclipse.org/jgit/) **5.13.x**, the last version 
 
 The notes folder is the work tree of a git repository, with `.git` inside it. The app creates it on branch `main`, with a first commit, "Set up the repository", holding two files:
 
-- `.gitattributes`: `* text=auto eol=lf`. Text files are stored with LF line endings, even when a note was edited with CRLF on another computer; binary files are left alone.
+- `.gitattributes`, two lines:
+  - `* text=auto eol=lf`: text files are stored with LF line endings, even when a note was edited with CRLF on another computer; binary files are left alone.
+  - `*.md merge=union`: when both sides changed the same lines of a note, git keeps the lines of both instead of stopping on a conflict (see "Conflicts").
 - `.gitignore`: `/.*.tmp`, the temp files of a note being saved, which only a crash leaves behind.
 
 Each time the repository is opened, also one cloned or made by hand:
 
 - automatic garbage collection is turned off (`gc.auto = 0`), see above;
-- a missing `.gitattributes` or `.gitignore` is written back, and committed with the next commit;
+- a missing `.gitattributes` or `.gitignore` is written back, and a `.gitattributes` without one of the lines above gets it added; this is committed with the next commit;
 - a `.git/index.lock` is deleted. The app is the only program writing to the repository, from a single thread, so a lock found then was left by a commit killed halfway, and would make every later commit fail.
 
 ### Commits
@@ -122,16 +125,16 @@ The repository is synced with a remote host over HTTPS, with a username and a pe
 
 1. commits whatever is pending;
 2. fetches the remote (`origin`);
-3. merges its branch into the local one: a fast-forward when the phone has nothing new, else a merge commit, "Merge remote changes", by the app's author;
+3. merges its branch into the local one: a fast-forward when the phone has nothing new, else a merge commit by the app's author (see "Conflicts" for its message);
 4. pushes when the phone has commits the remote doesn't, and when the remote moved in the meantime (another device pushed), fetches, merges and pushes once more.
 
 Fetching and pushing run on a thread of their own, committing and merging on the thread that saves the notes: saving a note never waits for the network, and a merge never runs while a note is being written. Only one sync runs at a time.
 
-A sync ends with one of: done, offline (the host can't be reached), credentials refused, conflict, or another error with a short explanation. Credentials written in the URL (`https://user:token@…`) are refused: they would be saved in the repository's config in clear. The token is never logged; the sync's own log lines name the host only.
+A sync ends with one of: done, offline (the host can't be reached), credentials refused, or another error with a short explanation. Credentials written in the URL (`https://user:token@…`) are refused: they would be saved in the repository's config in clear. The token is never logged; the sync's own log lines name the host only.
 
 ### In the app
 
-The Sync button is in the list's app bar; while the remote isn't set up, it opens the settings. The app bar's subtitle tells how the last sync ended: "Synced 2 minutes ago", "Syncing…", "Offline" (checked before trying, so no time is lost waiting for the network), "Error: wrong username or token", "Error: conflict in …", or "Error: …". The list reloads after every sync. Sync only starts from the list, so no note is open while a sync changes the notes.
+The Sync button is in the list's app bar; while the remote isn't set up, it opens the settings. The app bar's subtitle tells how the last sync ended: "Synced 2 minutes ago, 3 pulled, 1 pushed" (counts of commits: pulled, the remote's commits the phone didn't have; pushed, the phone's commits the remote didn't have, a merge commit included; a count of zero isn't shown), "Syncing…", "Offline" (checked before trying, so no time is lost waiting for the network), "Error: wrong username or token", or "Error: …". The list reloads after every sync. Sync only starts from the list, so no note is open while a sync changes the notes.
 
 ### Settings and the token
 
@@ -139,11 +142,29 @@ The settings screen (list menu → Settings) holds the repository's HTTPS URL, t
 
 Everything but the token is saved in clear in the app's preferences: none of it is secret. The token is encrypted (AES-256-GCM) with a key of the Android Keystore, which never leaves it and only this app can use, and only the encrypted token and its IV are saved, in a separate file. A token that can't be decrypted, e.g. after the app's files were restored on another phone without the key, counts as not set and has to be typed again. The settings screen only says whether a token is set.
 
-### Conflicts (until conflict notes exist)
+### Conflicts
 
-When both sides changed the same file (the same note edited on two devices, or edited on one and deleted on the other), the merge is undone at once: the repository goes back to its last commit, which holds everything the phone had, nothing is pushed, and the sync ends with "conflict" and the names of the files. The phone keeps working as before, and every sync stops on the same conflict until one side gives up its change. A merge left unfinished by a sync killed halfway is undone the same way when the repository is opened.
+A conflict never stops a sync and never loses text. When both sides changed the same file, the merge decides on its own:
 
-Everything pending is committed right before the merge, in the same task, so that undoing it never loses a note saved while the sync was fetching.
+- **A note changed on both sides, in the same lines:** the merged note has the lines of both, this side's first, without conflict markers. It may need tidying, but nothing is lost. A header line changed on both sides ends up written twice, which the note format accepts (see "Content"). Changes in different lines of a note merge without anything special, as with any git merge.
+- **A note edited on one side and deleted on the other:** the note is kept, with the edit.
+- **Any other file of the root (rare: the app only makes notes):** this side's version is kept; the other one stays in the history.
+
+The phone does this itself: JGit 5.13 doesn't apply `merge=union`, so the app joins the lines of each conflicted note from the three versions (the common one, the phone's and the remote's). Git on a computer does the same for notes from `.gitattributes`; an edit against a delete still stops it there, and is settled by hand.
+
+The merge commit says what was decided, one line per file, so a joined note can be found and tidied later. Its subject always starts with "Merge":
+
+```
+Merge remote changes
+
+Join 20261124-015725.md
+Keep 20261125-101500.md, deleted on one side
+Keep data.bin, this side's version
+```
+
+A merge with nothing to decide is just `Merge remote changes`.
+
+Everything pending is committed right before the merge, in the same task. A merge left unfinished by a sync killed halfway is undone when the repository is opened; the next sync merges again.
 
 ### First sync with a remote
 
@@ -152,4 +173,4 @@ The first sync with a remote (or with a new URL: what was known of the old remot
 - The local branch takes the name of the remote's default branch (`main`, `master`…), so that both sides talk about the same branch. Upstream settings are written, so that git on a computer, given a copy of the repository, knows what to pull.
 - The remote is empty: the phone's history is pushed.
 - The phone has nothing of its own yet, only the setup commit's files: it takes the remote's files as they are, with its history, then adds the setup files if the remote lacks them, and pushes that commit.
-- Both sides have files: the two histories are merged (names made by the app are creation times, so two notes rarely share a name), then pushed.
+- Both sides have files: the two histories are merged (names made by the app are creation times, so two notes rarely share a name; when they do, the two files are joined like any conflict), then pushed.

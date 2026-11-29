@@ -115,15 +115,17 @@ The repository is synced with a remote host over HTTPS, with a personal access t
 
 **Done when:** an edit on the phone shows up on GitHub/Gitea, and an edit made on the computer shows up on the phone after tapping Sync.
 
-## Phase 6 — Conflicts
+## Phase 6 — Conflicts: union merge
 
-- [ ] Simulate conflicts on purpose: same line edited on both sides, delete on one side and edit on the other, a sync interrupted halfway
-- [ ] Strategy that never blocks writing: keep the local version as the note, save the remote version as a separate conflict note (`<name>.conflict-<date>.md`), commit both, push
-- [ ] Badge on notes that have conflicts
-- [ ] Recover from a repo left in a merge state
-- [ ] JVM tests for each conflict case
+A conflict never stops a sync: when both sides changed the same lines of a note, the merged note keeps the lines of both, and the merge commit says so. Git on a computer does the same, through `.gitattributes`. One step per commit, with JVM tests against local bare repositories.
 
-**Done when:** no combination of edits on both sides leaves the repo stuck or loses text.
+1. [ ] `.gitattributes` gains `*.md merge=union`: written by the setup commit, and added to a repository whose `.gitattributes` lacks it (one cloned, or made before this step), committed with the next commit.
+2. [ ] A merge with conflicts is finished by the app instead of undone: a note changed on both sides gets the lines of both (this side's first); a note edited on one side and deleted on the other is kept, edited; any other file keeps this side's version. The merge commit lists them (`Join …`, `Keep …`). A sync no longer ends with "conflict".
+3. [ ] A header key found twice (what a union of two edited `title:` or `tags:` lines gives) loses nothing: two lists are joined without repeats, two strings are joined with " / ", anything else becomes a list of both values.
+4. [ ] The status line tells how many commits the sync pulled and pushed.
+5. [ ] Check on the phone against a real remote, with git on a computer: the same lines edited on both sides, an edit against a delete, the same title changed on both sides.
+
+**Done when:** no combination of edits on both sides stops a sync or loses text.
 
 ## Phase 7 — Tags, search and sorting
 
