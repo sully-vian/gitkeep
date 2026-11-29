@@ -119,7 +119,7 @@ The repository is synced with a remote host over HTTPS, with a personal access t
 
 A conflict never stops a sync: when both sides changed the same lines of a note, the merged note keeps the lines of both, and the merge commit says so. Git on a computer does the same, through `.gitattributes`. One step per commit, with JVM tests against local bare repositories.
 
-1. [ ] `.gitattributes` gains `*.md merge=union`: written by the setup commit, and added to a repository whose `.gitattributes` lacks it (one cloned, or made before this step), committed with the next commit.
+1. [x] `.gitattributes` gains `*.md merge=union`: written by the setup commit, and added to a repository whose `.gitattributes` lacks it (one cloned, or made before this step), committed with the next commit.
 2. [ ] A merge with conflicts is finished by the app instead of undone: a note changed on both sides gets the lines of both (this side's first); a note edited on one side and deleted on the other is kept, edited; any other file keeps this side's version. The merge commit lists them (`Join …`, `Keep …`). A sync no longer ends with "conflict".
 3. [ ] A header key found twice (what a union of two edited `title:` or `tags:` lines gives) loses nothing: two lists are joined without repeats, two strings are joined with " / ", anything else becomes a list of both values.
 4. [ ] The status line tells how many commits the sync pulled and pushed.

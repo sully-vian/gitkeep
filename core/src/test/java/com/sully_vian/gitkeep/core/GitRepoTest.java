@@ -128,6 +128,40 @@ class GitRepoTest {
     }
 
     @Test
+    void addsUnionLineToOlderAttributes() throws Exception {
+        String older = GitRepo.EOL_COMMENT + "\n" + GitRepo.EOL_LINE + "\n";
+        // a repository set up before the union line existed
+        try (Git git = Git.init().setDirectory(dir.toFile()).call()) {
+            write(GitRepo.ATTRIBUTES, older);
+            write(GitRepo.IGNORE, GitRepo.IGNORE_TEXT);
+            git.add().addFilepattern(".").call();
+            git.commit().setMessage(GitRepo.SETUP_MESSAGE).setSign(Boolean.FALSE).call();
+        }
+        try (GitRepo repo = open()) {
+            assertEquals(GitRepo.ATTRIBUTES_TEXT, read(GitRepo.ATTRIBUTES));
+            RevCommit commit = repo.commit();
+            assertNotNull(commit);
+            assertEquals("Edit .gitattributes", commit.getFullMessage());
+        }
+    }
+
+    @Test
+    void addsMissingAttributeLinesAfterTheUsersOwn() throws Exception {
+        write(GitRepo.ATTRIBUTES, "*.png binary\n" + GitRepo.UNION_LINE);
+        open().close();
+        assertEquals("*.png binary\n" + GitRepo.UNION_LINE + "\n"
+                + GitRepo.EOL_COMMENT + "\n" + GitRepo.EOL_LINE + "\n", read(GitRepo.ATTRIBUTES));
+    }
+
+    @Test
+    void completeAttributesAreLeftAlone() throws Exception {
+        String mine = "*.md merge=union\n* text=auto eol=lf\n";
+        write(GitRepo.ATTRIBUTES, mine);
+        open().close();
+        assertEquals(mine, read(GitRepo.ATTRIBUTES));
+    }
+
+    @Test
     void turnsOffGc() throws Exception {
         try (Git git = Git.init().setDirectory(dir.toFile()).call()) {
             assertEquals(-1, git.getRepository().getConfig().getInt("gc", "auto", -1));

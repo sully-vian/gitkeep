@@ -61,8 +61,19 @@ public final class GitRepo implements AutoCloseable {
      * (a note edited on Windows comes back with CRLF). "text=auto" leaves binary
      * files alone.
      */
-    static final String ATTRIBUTES_TEXT = "# Written by gitkeep: text files are stored with LF line endings\n"
-            + "* text=auto eol=lf\n";
+    static final String EOL_LINE = "* text=auto eol=lf";
+    static final String EOL_COMMENT = "# Written by gitkeep: text files are stored with LF line endings";
+
+    /**
+     * When both sides of a merge changed the same lines of a note, git on a
+     * computer keeps the lines of both instead of stopping on a conflict, as the
+     * app does when it merges.
+     */
+    static final String UNION_LINE = "*.md merge=union";
+    static final String UNION_COMMENT = "# Written by gitkeep: a note changed on both sides keeps the lines of both";
+
+    static final String ATTRIBUTES_TEXT = EOL_COMMENT + "\n" + EOL_LINE + "\n"
+            + UNION_COMMENT + "\n" + UNION_LINE + "\n";
 
     /** The temp files of {@link NoteStore#write}, left behind only by a crash. */
     static final String IGNORE_TEXT = "# Written by gitkeep: temp files of notes being saved\n"
@@ -93,8 +104,9 @@ public final class GitRepo implements AutoCloseable {
      * <p>
      * Every time, also for a repository made elsewhere: automatic garbage
      * collection is turned off (it needs Java classes Android doesn't have),
-     * missing {@value #ATTRIBUTES} or {@value #IGNORE} files are written back
-     * (committed with the next commit), a lock left by a commit that was killed
+     * missing {@value #ATTRIBUTES} or {@value #IGNORE} files are written back,
+     * and the lines of {@link #ATTRIBUTES_TEXT} added to an
+     * {@value #ATTRIBUTES} that lacks them (committed with the next commit), a lock left by a commit that was killed
      * halfway is removed, and so is a merge left unfinished by a sync that was
      * killed halfway.
      *
@@ -170,13 +182,17 @@ public final class GitRepo implements AutoCloseable {
 
     /**
      * Writes {@value #ATTRIBUTES} and {@value #IGNORE} when they're missing, e.g.
-     * after taking a remote's files that don't have them. Not committed.
+     * after taking a remote's files that don't have them, and adds the app's
+     * lines to an {@value #ATTRIBUTES} without them, e.g. one written before the
+     * union line existed. The rest of an existing file is left as it is. Not
+     * committed.
      *
-     * @return the names of the files written
+     * @return the names of the files written or changed
      */
     List<String> writeMissingSetupFiles() throws IOException {
         List<String> written = new ArrayList<>();
         writeIfMissing(ATTRIBUTES, ATTRIBUTES_TEXT, written);
+        addMissingLines(ATTRIBUTES, written, EOL_COMMENT, EOL_LINE, UNION_COMMENT, UNION_LINE);
         writeIfMissing(IGNORE, IGNORE_TEXT, written);
         return written;
     }
@@ -189,6 +205,38 @@ public final class GitRepo implements AutoCloseable {
         Files.write(file, text.getBytes(StandardCharsets.UTF_8));
         written.add(name);
         LOG.info("wrote " + name);
+    }
+
+    /**
+     * Appends each line missing from the file, after its comment.
+     *
+     * @param commentsAndLines pairs: a comment, then the line it explains
+     */
+    private void addMissingLines(String name, List<String> written, String... commentsAndLines)
+            throws IOException {
+        Path file = dir.resolve(name);
+        String text = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
+        Set<String> present = new HashSet<>();
+        for (String line : text.split("\r?\n", -1)) {
+            present.add(line.trim());
+        }
+        StringBuilder added = new StringBuilder();
+        for (int i = 0; i + 1 < commentsAndLines.length; i += 2) {
+            if (!present.contains(commentsAndLines[i + 1])) {
+                added.append(commentsAndLines[i]).append('\n').append(commentsAndLines[i + 1]).append('\n');
+            }
+        }
+        if (added.length() == 0) {
+            return;
+        }
+        if (!text.isEmpty() && !text.endsWith("\n")) {
+            added.insert(0, '\n');
+        }
+        Files.write(file, (text + added).getBytes(StandardCharsets.UTF_8));
+        if (!written.contains(name)) {
+            written.add(name);
+        }
+        LOG.info("added lines to " + name);
     }
 
     /**
