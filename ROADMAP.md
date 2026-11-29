@@ -123,7 +123,7 @@ A conflict never stops a sync: when both sides changed the same lines of a note,
 2. [x] A merge with conflicts is finished by the app instead of undone: a note changed on both sides gets the lines of both (this side's first); a file edited on one side and deleted on the other is kept, edited; any other file changed on both sides keeps this side's version. The merge commit lists them (`Join …`, `Keep …`). A sync no longer ends with "conflict".
 3. [x] A header key found twice (what a union of two edited `title:` or `tags:` lines gives) loses nothing: two lists are joined without repeats, two strings are joined with " / ", anything else becomes a list of both values.
 4. [x] The status line tells how many commits the sync pulled and pushed.
-5. [ ] Check on the phone against a real remote, with git on a computer: the same lines edited on both sides, an edit against a delete, the same title changed on both sides.
+5. [x] Check on the phone against a real remote, with git on a computer: the same lines edited on both sides, an edit against a delete, the same title changed on both sides.
 
 **Done when:** no combination of edits on both sides stops a sync or loses text.
 

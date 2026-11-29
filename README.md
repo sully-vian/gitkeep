@@ -150,7 +150,7 @@ A conflict never stops a sync and never loses text. When both sides changed the 
 - **A file edited on one side and deleted on the other:** the file is kept, with the edit.
 - **Any other file changed on both sides (rare: the app only makes notes):** this side's version is kept; the other one stays in the history.
 
-The phone does this itself: JGit 5.13 doesn't apply `merge=union`, so the app joins the lines of each conflicted note from the three versions (the common one, the phone's and the remote's). Git on a computer does the same for notes from `.gitattributes`; an edit against a delete still stops it there, and is settled by hand.
+The phone does this itself: JGit 5.13 doesn't apply `merge=union`, so the app joins the lines of each conflicted note from the three versions (the common one, the phone's and the remote's). Git on a computer does the same for notes from `.gitattributes`, with its own merge message; an edit against a delete still stops it there, and is settled by hand.
 
 The merge commit says what was decided, one line per file, so a joined note can be found and tidied later. Its subject always starts with "Merge":
 
