@@ -1,6 +1,6 @@
 # Git-based Markdown Notes App — Roadmap (native Java)
 
-A minimal Android note-taking app inspired by GitJournal: plain Markdown files stored in a git repo, synced with a remote host.
+A minimal Android note-taking app inspired by GitJournal: plain text files stored in a git repo, synced with a remote host.
 
 This branch (`java-only`) replaces the Capacitor + WebView version with a native Android app written entirely in Java.
 
@@ -9,7 +9,7 @@ This branch (`java-only`) replaces the Capacitor + WebView version with a native
 - **Language:** Java only, no Kotlin. Gradle build scripts in Groovy (`build.gradle`), not the Kotlin DSL (`.kts`).
 - **UI:** Android Views with Material Components: `RecyclerView` for the list, `EditText` for the editor, `Toolbar` and menus. No Jetpack Compose (it requires Kotlin).
 - **Markdown preview:** Markwon (renders Markdown into a `TextView`, no WebView). Fallback if it no longer fits current Android versions: commonmark-java, with the HTML shown in a WebView that has JavaScript disabled.
-- **Note format:** YAML front matter + Markdown body, as described in `README.md`. Parsed with SnakeYAML.
+- **Notes:** plain files, no format: the name is the file name, the tag is the folder, as described in `README.md`.
 - **Git:** JGit. JSch (the maintained `com.github.mwiede:jsch` fork) for SSH, optional.
 - **Background sync:** WorkManager.
 - **Tests:** JUnit, run on the JVM (`./gradlew test`), no device needed.
@@ -19,8 +19,7 @@ This branch (`java-only`) replaces the Capacitor + WebView version with a native
 
 - **No server anywhere in the app.** The only remote server is the git host.
 - **Logic in plain Java classes,** with no `android.*` imports, so they can be unit-tested on the JVM:
-  - `NoteFormat`: file text ↔ `Note` object (front matter + body).
-  - `NoteStore`: reads, writes and deletes note files in a folder.
+  - `NoteStore`: lists, reads, writes, moves and deletes the note files of a folder.
   - `GitRepo`: wraps JGit (init, commit, clone, pull, push, conflicts).
   - `SyncManager`: commit → pull → push, with a lock so that two syncs never run at once.
 - **Android classes stay thin:** Activities, adapters and the WorkManager worker only call the classes above.
@@ -76,7 +75,7 @@ Notes live in `getFilesDir()/notes`, a flat folder of `.md` files. One step per 
 
 ## Phase 3 — Markdown preview (after the alpha)
 
-Postponed: not needed for a first usable version. Phases 4 to 6 come first.
+Postponed: not needed for a first usable version. Phases 4 to 7 come first. Only for notes whose name ends with `.md`.
 
 - [ ] Add Markwon; check that it builds and runs with the current SDK, otherwise switch to the commonmark-java fallback
 - [ ] Edit / Preview toggle in the editor
@@ -127,17 +126,32 @@ A conflict never stops a sync: when both sides changed the same lines of a note,
 
 **Done when:** no combination of edits on both sides stops a sync or loses text.
 
-## Phase 7 — Tags, search and sorting
+## Phase 7 — Plain notes: the name is the file name, the tag is the folder
 
-- [ ] Tags from the front matter; inline `#tags` in the body (careful with `C#`, `#42`, URL anchors and code, see the fixtures)
-- [ ] Filter by tag, combined with search
-- [ ] Search in titles and bodies (`SearchView`), case-insensitive, with a snippet around the match
-- [ ] Sort by modification date or creation date
-- [x] Folders, or keep a flat structure: flat, notes at the root, subfolders ignored
+Notes lose their YAML header: a note is a file, its name is the file name (extension included, none added), its tag is its folder path, and the app never reads its content. Replaces three earlier decisions: creation time as the file name, a flat notes folder, file names that never change. One step per commit; steps 1 to 4 are pure Java in `core`, with JVM tests.
+
+1. [ ] `Note(path, content)` with `name()` and `tag()`. `NoteStore` lists every file that isn't hidden (name starting with `.`, or inside a hidden folder), at any depth, and reads and writes them as they are, UTF-8, nothing added. A file that isn't valid UTF-8 is marked read-only. `NoteFormat` and SnakeYAML removed.
+2. [ ] Names: refused when empty, containing `/`, starting with `.`, or taken in the folder (case-sensitive); a refused name is never used nor changed. A new note's first name: its creation time, `YYYYMMDD-HHMMSS`, refused when taken. `NoteStore.move(from, to)`, creating the folders it needs and removing those left empty.
+3. [ ] Commits and dates in every folder: every change of the work tree is staged; a delete and an add with similar content are a rename (`Rename a.md to work/a.md`); dates walk every folder and follow renames. `.gitignore` becomes `.*.tmp`, for temp files in any folder. Logs write a short hash instead of a note's path.
+4. [ ] Merges join every text file changed on both sides, whatever its extension; a binary file keeps this side's version.
+5. [ ] List: name, tag and last edit of each note, newest edit first, notes never committed on top. Editor: a name field instead of the title, saying when the name is refused (forbidden character, taken); the whole file in the content field, read-only for files that aren't UTF-8. The note is moved when the editor is left, unless its new name is refused: it then keeps its name, and a message says so.
+6. [ ] Fixtures: renamed after their titles, some in folders (nested too), plus a binary file and a file in another encoding. Their YAML headers stay, as text.
+7. [ ] Check on the phone with git on a computer: folders made on the computer show as tags, a note renamed on the phone, the same note renamed on one side and edited on the other (kept under both names), a binary file left alone.
+
+**Done when:** notes made on a computer with any editor, in any folders, show up on the phone as they are, and the phone's renames reach the computer.
+
+## Phase 8 — Tags, search and sorting
+
+- [ ] Filter by tag (folder), a tag including its subfolders, combined with search
+- [ ] Move a note to another tag from the editor (an existing folder, or a new one)
+- [ ] Search in names and contents (`SearchView`), case-insensitive, with a snippet around the match
+- [ ] Sort by last edit, creation date or name
+- [ ] Optional: inline `#tags` in the content, as extra tags (careful with `C#`, `#42`, URL anchors and code, see the fixtures)
+- [x] Folders, or keep a flat structure: folders, as tags (Phase 7)
 
 **Done when:** the app is used for real notes for a week without missing anything important.
 
-## Phase 8 — Automatic sync
+## Phase 9 — Automatic sync
 
 - [ ] Sync when the app comes to the foreground and when it goes to the background
 - [ ] WorkManager periodic job (minimum interval: 15 minutes), only with network
@@ -146,7 +160,7 @@ A conflict never stops a sync: when both sides changed the same lines of a note,
 
 **Done when:** the Sync button is never pressed manually anymore.
 
-## Phase 9 — SSH (optional)
+## Phase 10 — SSH (optional)
 
 - [ ] Generate an SSH key in the app, private key stored with the Keystore
 - [ ] Show the public key with a copy button, to add as a deploy key on the git host
@@ -154,7 +168,7 @@ A conflict never stops a sync: when both sides changed the same lines of a note,
 
 **Done when:** cloning and syncing work over `git@…` URLs.
 
-## Phase 10 — Polish and release
+## Phase 11 — Polish and release
 
 - [ ] Dark mode (`DayNight` theme)
 - [ ] Empty states
@@ -169,8 +183,8 @@ A conflict never stops a sync: when both sides changed the same lines of a note,
 ## Habits to keep throughout
 
 - Keep logic out of Activities: anything that can be a plain Java class is one, with JVM tests. The UI loop on the phone is slow; the test loop on the JVM is fast.
-- Use the fixtures as test data, and add a fixture for every bug found in the note format.
-- Use a throwaway test repo until Phase 6 is solid, not real notes.
+- Use the fixtures as test data, and add a fixture for every bug found with a kind of file.
+- Use a throwaway test repo until Phases 6 and 7 are solid, not real notes.
 - Phases 5 and 6 are the hardest. Give conflicts time.
 
 ## Security reminders
