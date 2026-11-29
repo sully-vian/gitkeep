@@ -161,8 +161,9 @@ public final class GitRepo implements AutoCloseable {
 
     /**
      * A merge is only ever left unfinished by a sync killed halfway (the app
-     * undoes a merge with conflicts at once): back to the last commit, which
-     * holds everything the phone had before the merge.
+     * finishes a merge with conflicts at once): back to the last commit, which
+     * holds everything the phone had before the merge. The next sync merges
+     * again.
      */
     private void undoUnfinishedMerge() throws GitAPIException {
         RepositoryState state = git.getRepository().getRepositoryState();

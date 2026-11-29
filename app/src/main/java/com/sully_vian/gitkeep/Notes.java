@@ -10,7 +10,6 @@ import com.sully_vian.gitkeep.core.SyncManager;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Clock;
-import java.util.ArrayList;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutorService;
@@ -88,15 +87,15 @@ final class Notes {
         CompletableFuture<SyncManager.Result> started;
         if (!isOnline(app)) {
             LOG.info("sync skipped: offline");
-            started = CompletableFuture.completedFuture(new SyncManager.Result(
-                    SyncManager.Outcome.OFFLINE, false, new ArrayList<>(), ""));
+            started = CompletableFuture.completedFuture(SyncManager.Result.of(
+                    SyncManager.Outcome.OFFLINE, ""));
         } else {
             started = CompletableFuture
                     .supplyAsync(() -> syncManager(app), IO)
                     .thenCompose(manager -> manager.sync(remote))
                     .exceptionally(error -> {
                         LOG.log(Level.SEVERE, "sync not started", error);
-                        return new SyncManager.Result(SyncManager.Outcome.ERROR, false, new ArrayList<>(),
+                        return SyncManager.Result.of(SyncManager.Outcome.ERROR,
                                 "repository not opened");
                     });
         }

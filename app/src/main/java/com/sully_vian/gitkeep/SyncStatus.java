@@ -26,18 +26,11 @@ final class SyncStatus {
     static void save(Context context, SyncManager.Result result) {
         SharedPreferences.Editor edit = prefs(context).edit()
                 .putString(OUTCOME, result.outcome().name())
-                .putString(DETAIL, detail(result));
+                .putString(DETAIL, result.detail());
         if (result.outcome() == SyncManager.Outcome.OK) {
             edit.putLong(LAST_OK, System.currentTimeMillis());
         }
         edit.apply();
-    }
-
-    private static String detail(SyncManager.Result result) {
-        if (result.outcome() == SyncManager.Outcome.CONFLICT) {
-            return String.join(", ", result.conflicts());
-        }
-        return result.detail();
     }
 
     /** The status line, for the list's app bar. */
@@ -63,8 +56,6 @@ final class SyncStatus {
                 return context.getString(R.string.sync_offline);
             case AUTH:
                 return context.getString(R.string.sync_auth);
-            case CONFLICT:
-                return context.getString(R.string.sync_conflict, detail);
             default:
                 return context.getString(R.string.sync_error, detail);
         }

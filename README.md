@@ -147,8 +147,8 @@ Everything but the token is saved in clear in the app's preferences: none of it 
 A conflict never stops a sync and never loses text. When both sides changed the same file, the merge decides on its own:
 
 - **A note changed on both sides, in the same lines:** the merged note has the lines of both, this side's first, without conflict markers. It may need tidying, but nothing is lost. A header line changed on both sides ends up written twice, which the note format accepts (see "Content"). Changes in different lines of a note merge without anything special, as with any git merge.
-- **A note edited on one side and deleted on the other:** the note is kept, with the edit.
-- **Any other file of the root (rare: the app only makes notes):** this side's version is kept; the other one stays in the history.
+- **A file edited on one side and deleted on the other:** the file is kept, with the edit.
+- **Any other file changed on both sides (rare: the app only makes notes):** this side's version is kept; the other one stays in the history.
 
 The phone does this itself: JGit 5.13 doesn't apply `merge=union`, so the app joins the lines of each conflicted note from the three versions (the common one, the phone's and the remote's). Git on a computer does the same for notes from `.gitattributes`; an edit against a delete still stops it there, and is settled by hand.
 

@@ -30,6 +30,5 @@
     <string name="sync_ok">Synced %1$s</string>
     <string name="sync_offline">Offline</string>
     <string name="sync_auth">Error: wrong username or token</string>
-    <string name="sync_conflict">Error: conflict in %1$s</string>
     <string name="sync_error">Error: %1$s</string>
 </resources>

@@ -14,7 +14,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Queue;
@@ -396,53 +395,96 @@ class SyncManagerTest {
         return new GitRepo[] {a, b};
     }
 
-    private static void assertConflict(SyncManager.Result result, String... paths) {
-        assertEquals(SyncManager.Outcome.CONFLICT, result.outcome());
-        assertEquals(Arrays.asList(paths), result.conflicts());
-        assertFalse(result.changed());
-    }
-
     @Test
-    void conflictIsUndone() throws Exception {
+    void sameLinesEditedOnBothSidesAreJoined() throws Exception {
         GitRepo[] phones = syncedPhones();
         GitRepo a = phones[0];
         GitRepo b = phones[1];
         write(a, "a.md", "from a\n");
         write(b, "a.md", "from b\n");
         assertOk(sync(a));
-        ObjectId remoteBefore = remoteHead();
 
         SyncManager.Result result = sync(b);
-        assertConflict(result, "a.md");
-        // b as before the sync: its edit committed, nothing merged, nothing pushed
-        assertEquals("from b\n", read(b, "a.md"));
-        assertEquals("Edit a.md", lastCommit(b).getFullMessage());
+        assertOk(result);
+        assertTrue(result.changed());
+        assertEquals("from b\nfrom a\n", read(b, "a.md"));
+        RevCommit merge = lastCommit(b);
+        assertEquals(2, merge.getParentCount());
+        assertEquals("Merge remote changes\n\nJoin a.md\n", merge.getFullMessage());
         assertEquals(RepositoryState.SAFE, b.repository().getRepositoryState());
         assertTrue(Git.wrap(b.repository()).status().call().isClean());
-        assertEquals(remoteBefore, remoteHead());
-
-        // still usable: the same conflict again, then fine once b gives up its edit
-        assertConflict(sync(b), "a.md");
-        write(b, "a.md", "from a\n");
-        assertOk(sync(b));
         assertEquals(head(b), remoteHead());
+
+        // and a gets the joined note as is
+        assertOk(sync(a));
+        assertEquals("from b\nfrom a\n", read(a, "a.md"));
+        assertEquals(head(a), head(b));
     }
 
     @Test
-    void editAgainstDeleteIsAConflict() throws Exception {
+    void differentLinesMergeWithoutDecisions() throws Exception {
+        GitRepo a = phone("a");
+        GitRepo b = phone("b");
+        write(a, "a.md", "1\n2\n3\n4\n");
+        assertOk(sync(a));
+        assertOk(sync(b));
+        write(a, "a.md", "one\n2\n3\n4\n");
+        write(b, "a.md", "1\n2\n3\nfour\n");
+        assertOk(sync(a));
+        assertOk(sync(b));
+        assertEquals("one\n2\n3\nfour\n", read(b, "a.md"));
+        assertEquals("Merge remote changes", lastCommit(b).getFullMessage());
+    }
+
+    @Test
+    void editAgainstDeleteKeepsTheEdit() throws Exception {
         GitRepo[] phones = syncedPhones();
         GitRepo a = phones[0];
         GitRepo b = phones[1];
         Files.delete(dir(a).resolve("a.md"));
         write(b, "a.md", "kept\n");
+        Files.delete(dir(b).resolve("b.md"));
+        write(a, "b.md", "kept too\n");
         assertOk(sync(a));
-        assertConflict(sync(b), "a.md");
+        assertOk(sync(b));
         assertEquals("kept\n", read(b, "a.md"));
-        assertEquals(RepositoryState.SAFE, b.repository().getRepositoryState());
+        assertEquals("kept too\n", read(b, "b.md"));
+        assertEquals("Merge remote changes\n\nKeep a.md, deleted on one side\nKeep b.md, deleted on one side\n",
+                lastCommit(b).getFullMessage());
+        assertTrue(Git.wrap(b.repository()).status().call().isClean());
     }
 
     @Test
-    void noteSavedDuringFetchSurvivesConflict() throws Exception {
+    void otherFileKeepsThisSidesVersion() throws Exception {
+        GitRepo[] phones = syncedPhones();
+        GitRepo a = phones[0];
+        GitRepo b = phones[1];
+        write(a, "data.txt", "x\n");
+        assertOk(sync(a));
+        assertOk(sync(b));
+        write(a, "data.txt", "from a\n");
+        write(b, "data.txt", "from b\n");
+        write(a, "a.md", "from a\n");
+        write(b, "a.md", "from b\n");
+        assertOk(sync(a));
+        assertOk(sync(b));
+        assertEquals("from b\n", read(b, "data.txt"));
+        assertEquals("Merge remote changes\n\nJoin a.md\nKeep data.txt, this side's version\n",
+                lastCommit(b).getFullMessage());
+    }
+
+    @Test
+    void sameNameOnFirstConnectIsJoined() throws Exception {
+        SyncManager.Remote computer = computerRemote("computer", "main");
+        GitRepo a = phone("a");
+        write(a, "c.md", "phone\n");
+        assertOk(sync(a, computer));
+        assertEquals("phone\nc\n", read(a, "c.md"));
+        assertTrue(lastCommit(a).getFullMessage().contains("Join c.md\n"));
+    }
+
+    @Test
+    void noteSavedDuringFetchIsKeptByTheMerge() throws Exception {
         GitRepo[] phones = syncedPhones();
         GitRepo a = phones[0];
         GitRepo b = phones[1];
@@ -459,9 +501,19 @@ class SyncManagerTest {
             }
             task.run();
         };
-        assertConflict(new SyncManager(b, NOW, network).sync(remote).join(), "a.md");
+        assertOk(new SyncManager(b, NOW, network).sync(remote).join());
         assertEquals("saved meanwhile\n", read(b, "b.md"));
         assertTrue(Git.wrap(b.repository()).status().call().isClean());
+        assertEquals(head(b), remoteHead());
+    }
+
+    @Test
+    void unionKeepsBothSidesInOrder() throws Exception {
+        byte[] base = "a\nb\nc\n".getBytes(StandardCharsets.UTF_8);
+        byte[] ours = "a\nB1\nc\nd\n".getBytes(StandardCharsets.UTF_8);
+        byte[] theirs = "a\nB2\nc\n".getBytes(StandardCharsets.UTF_8);
+        assertEquals("a\nB1\nB2\nc\nd\n",
+                new String(UnionMerge.union(base, ours, theirs), StandardCharsets.UTF_8));
     }
 
     @Test

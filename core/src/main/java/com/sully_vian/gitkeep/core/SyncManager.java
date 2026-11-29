@@ -82,8 +82,6 @@ public final class SyncManager {
         OFFLINE,
         /** The host refused the username or token. */
         AUTH,
-        /** Both sides changed the same file; nothing was merged nor pushed. */
-        CONFLICT,
         ERROR
     }
 
@@ -91,22 +89,18 @@ public final class SyncManager {
      * @param outcome   how it ended
      * @param changed   whether the files of the notes folder changed (the list
      *                  should be reloaded)
-     * @param conflicts the files in conflict, for {@link Outcome#CONFLICT}
      * @param detail    a short explanation, for {@link Outcome#ERROR}; never
      *                  holds the token
      */
-    public record Result(Outcome outcome, boolean changed, List<String> conflicts, String detail) {
-
-        public Result {
-            conflicts = Collections.unmodifiableList(new ArrayList<>(conflicts));
-        }
+    public record Result(Outcome outcome, boolean changed, String detail) {
 
         static Result ok(boolean changed) {
-            return new Result(Outcome.OK, changed, new ArrayList<>(), "");
+            return new Result(Outcome.OK, changed, "");
         }
 
-        static Result of(Outcome outcome, String detail) {
-            return new Result(outcome, false, new ArrayList<>(), detail);
+        /** A sync that ended without any change. */
+        public static Result of(Outcome outcome, String detail) {
+            return new Result(outcome, false, detail);
         }
     }
 
@@ -223,7 +217,7 @@ public final class SyncManager {
                     LOG.info("push refused, the remote moved: once more");
                     // the first merge's changes count too
                     return fetchMergePush(credentials, false, true).thenApply(again -> merged.changed() && !again.changed()
-                            ? new Result(again.outcome(), true, again.conflicts(), again.detail())
+                            ? new Result(again.outcome(), true, again.detail())
                             : again);
                 }, network);
     }
@@ -247,7 +241,9 @@ public final class SyncManager {
     /**
      * Runs on io: brings the remote branch into the local one, as a fast-forward
      * when the local one has nothing new, else as a merge commit by the app's
-     * author. On the first sync with a remote, connects to it first.
+     * author. Conflicts never stop it: {@link UnionMerge} settles them, and the
+     * merge commit names the files it decided about. On the first sync with a
+     * remote, connects to it first.
      *
      * @param remoteDefault the remote's default branch; null when it has none
      */
@@ -255,7 +251,7 @@ public final class SyncManager {
         try {
             Repository repository = repository();
             // a note saved while fetching: committed, so that the merge, or its
-            // undoing after a conflict, never touches an uncommitted file
+            // undoing after an error, never touches an uncommitted file
             repo.commit();
             ObjectId before = repository.resolve(Constants.HEAD);
             if (firstConnect) {
@@ -274,22 +270,19 @@ public final class SyncManager {
                         .call();
                 MergeResult.MergeStatus status = result.getMergeStatus();
                 if (status == MergeResult.MergeStatus.MERGED_NOT_COMMITTED) {
-                    PersonIdent ident = repo.ident();
-                    Git.wrap(repository).commit()
-                            .setMessage(MERGE_MESSAGE)
-                            .setAuthor(ident)
-                            .setCommitter(ident)
-                            .setSign(Boolean.FALSE)
-                            .call();
+                    commitMerge(repository, MERGE_MESSAGE);
                     LOG.info("merged");
                 } else if (status == MergeResult.MergeStatus.FAST_FORWARD) {
                     LOG.info("fast-forwarded");
                 } else if (status == MergeResult.MergeStatus.CONFLICTING) {
-                    List<String> conflicts = new ArrayList<>(Git.wrap(repository).status().call().getConflicting());
-                    Collections.sort(conflicts);
-                    undoMerge(repository);
-                    LOG.warning("conflict in " + conflicts + ": merge undone");
-                    throw new SyncFailure(new Result(Outcome.CONFLICT, false, conflicts, ""));
+                    UnionMerge.Decisions decisions = UnionMerge.resolve(repository);
+                    if (!Git.wrap(repository).status().call().getConflicting().isEmpty()) {
+                        undoMerge(repository);
+                        throw new SyncFailure(Result.of(Outcome.ERROR, "merge left conflicts"));
+                    }
+                    commitMerge(repository, UnionMerge.message(MERGE_MESSAGE, decisions));
+                    LOG.info("merged, joined: " + decisions.joined() + ", kept: " + decisions.keptDeleted()
+                            + ", this side's: " + decisions.keptOurs());
                 } else if (status != MergeResult.MergeStatus.ALREADY_UP_TO_DATE) {
                     undoMerge(repository);
                     throw new SyncFailure(Result.of(Outcome.ERROR, "merge " + status.toString().toLowerCase(Locale.ROOT)));
@@ -307,6 +300,16 @@ public final class SyncManager {
         } catch (IOException | GitAPIException e) {
             throw new CompletionException(e);
         }
+    }
+
+    private void commitMerge(Repository repository, String message) throws GitAPIException {
+        PersonIdent ident = repo.ident();
+        Git.wrap(repository).commit()
+                .setMessage(message)
+                .setAuthor(ident)
+                .setCommitter(ident)
+                .setSign(Boolean.FALSE)
+                .call();
     }
 
     /**
@@ -375,7 +378,8 @@ public final class SyncManager {
 
     /**
      * Back to the last commit, as before the merge: everything was committed just
-     * before it, so nothing of the phone's is lost.
+     * before it, so nothing of the phone's is lost. For a merge that failed, or
+     * one left unfinished by a sync killed halfway.
      */
     static void undoMerge(Repository repository) throws GitAPIException {
         Git.wrap(repository).reset().setMode(ResetCommand.ResetType.HARD).setRef(Constants.HEAD).call();
