@@ -30,6 +30,8 @@ import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.StoredConfig;
+import org.eclipse.jgit.revwalk.RevCommit;
+import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.transport.CredentialsProvider;
 import org.eclipse.jgit.transport.FetchResult;
 import org.eclipse.jgit.transport.PushResult;
@@ -89,18 +91,21 @@ public final class SyncManager {
      * @param outcome   how it ended
      * @param changed   whether the files of the notes folder changed (the list
      *                  should be reloaded)
+     * @param pulled    how many of the remote's commits the phone didn't have
+     * @param pushed    how many of the phone's commits the remote didn't have,
+     *                  a merge commit included
      * @param detail    a short explanation, for {@link Outcome#ERROR}; never
      *                  holds the token
      */
-    public record Result(Outcome outcome, boolean changed, String detail) {
+    public record Result(Outcome outcome, boolean changed, int pulled, int pushed, String detail) {
 
-        static Result ok(boolean changed) {
-            return new Result(Outcome.OK, changed, "");
+        static Result ok(boolean changed, int pulled, int pushed) {
+            return new Result(Outcome.OK, changed, pulled, pushed, "");
         }
 
         /** A sync that ended without any change. */
         public static Result of(Outcome outcome, String detail) {
-            return new Result(outcome, false, detail);
+            return new Result(outcome, false, 0, 0, detail);
         }
     }
 
@@ -121,7 +126,7 @@ public final class SyncManager {
     }
 
     /** What the merge step leaves for the push step. */
-    private record Merged(String branch, boolean changed, boolean ahead) {
+    private record Merged(String branch, boolean changed, int pulled, int ahead) {
     }
 
     private final GitRepo repo;
@@ -205,20 +210,19 @@ public final class SyncManager {
         return CompletableFuture.supplyAsync(() -> fetch(credentials), network)
                 .thenApplyAsync(fetched -> merge(firstConnect, fetched.defaultBranch()), io)
                 .thenComposeAsync(merged -> {
-                    if (!merged.ahead()) {
-                        return CompletableFuture.completedFuture(Result.ok(merged.changed()));
-                    }
-                    if (push(merged.branch(), credentials)) {
-                        return CompletableFuture.completedFuture(Result.ok(merged.changed()));
+                    Result ok = Result.ok(merged.changed(), merged.pulled(), merged.ahead());
+                    if (merged.ahead() == 0 || push(merged.branch(), credentials)) {
+                        return CompletableFuture.completedFuture(ok);
                     }
                     if (retry) {
                         throw new SyncFailure(Result.of(Outcome.ERROR, "the remote keeps changing, sync again"));
                     }
                     LOG.info("push refused, the remote moved: once more");
-                    // the first merge's changes count too
-                    return fetchMergePush(credentials, false, true).thenApply(again -> merged.changed() && !again.changed()
-                            ? new Result(again.outcome(), true, again.detail())
-                            : again);
+                    // the first merge's changes and pulled commits count too; its
+                    // commits not pushed are counted by the second round
+                    return fetchMergePush(credentials, false, true).thenApply(again -> new Result(again.outcome(),
+                            merged.changed() || again.changed(), merged.pulled() + again.pulled(), again.pushed(),
+                            again.detail()));
                 }, network);
     }
 
@@ -260,6 +264,7 @@ public final class SyncManager {
             String branch = branch(repository);
             Ref tracking = repository.exactRef(trackingRef(branch));
             ObjectId theirs = tracking == null ? null : tracking.getObjectId();
+            int pulled = theirs == null ? 0 : count(repository, theirs, before);
             if (tracking != null && theirs != null && !theirs.equals(before)) {
                 MergeResult result = Git.wrap(repository).merge()
                         .include(tracking)
@@ -295,10 +300,25 @@ public final class SyncManager {
             }
             ObjectId after = repository.resolve(Constants.HEAD);
             boolean changed = after != null && !after.equals(before);
-            boolean ahead = after != null && !after.equals(trackingId(repository, branch));
-            return new Merged(branch, changed, ahead);
+            int ahead = after == null ? 0 : count(repository, after, trackingId(repository, branch));
+            return new Merged(branch, changed, pulled, ahead);
         } catch (IOException | GitAPIException e) {
             throw new CompletionException(e);
+        }
+    }
+
+    /** How many commits from tip aren't in since (all of them when since is null). */
+    private static int count(Repository repository, ObjectId tip, @Nullable ObjectId since) throws IOException {
+        try (RevWalk walk = new RevWalk(repository)) {
+            walk.markStart(walk.parseCommit(tip));
+            if (since != null) {
+                walk.markUninteresting(walk.parseCommit(since));
+            }
+            int count = 0;
+            for (RevCommit ignored : walk) {
+                count++;
+            }
+            return count;
         }
     }
 

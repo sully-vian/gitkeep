@@ -7,7 +7,7 @@ import com.sully_vian.gitkeep.core.SyncManager;
 
 /**
  * How the last sync ended, kept across restarts, and the status line that tells
- * it: "Synced 2 minutes ago", "Offline", "Error: …".
+ * it: "Synced 2 minutes ago, 3 pulled, 1 pushed", "Offline", "Error: …".
  */
 final class SyncStatus {
 
@@ -15,6 +15,8 @@ final class SyncStatus {
     private static final String LAST_OK = "last_ok";
     private static final String OUTCOME = "outcome";
     private static final String DETAIL = "detail";
+    private static final String PULLED = "pulled";
+    private static final String PUSHED = "pushed";
 
     private SyncStatus() {
     }
@@ -28,7 +30,9 @@ final class SyncStatus {
                 .putString(OUTCOME, result.outcome().name())
                 .putString(DETAIL, result.detail());
         if (result.outcome() == SyncManager.Outcome.OK) {
-            edit.putLong(LAST_OK, System.currentTimeMillis());
+            edit.putLong(LAST_OK, System.currentTimeMillis())
+                    .putInt(PULLED, result.pulled())
+                    .putInt(PUSHED, result.pushed());
         }
         edit.apply();
     }
@@ -50,8 +54,19 @@ final class SyncStatus {
         }
         switch (SyncManager.Outcome.valueOf(outcome)) {
             case OK:
-                return context.getString(R.string.sync_ok, DateUtils.getRelativeTimeSpanString(lastOk,
-                        System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS));
+                StringBuilder line = new StringBuilder(context.getString(R.string.sync_ok,
+                        DateUtils.getRelativeTimeSpanString(lastOk, System.currentTimeMillis(),
+                                DateUtils.MINUTE_IN_MILLIS)));
+                // commits; a count of zero isn't shown
+                int pulled = prefs.getInt(PULLED, 0);
+                int pushed = prefs.getInt(PUSHED, 0);
+                if (pulled > 0) {
+                    line.append(context.getString(R.string.sync_pulled, pulled));
+                }
+                if (pushed > 0) {
+                    line.append(context.getString(R.string.sync_pushed, pushed));
+                }
+                return line.toString();
             case OFFLINE:
                 return context.getString(R.string.sync_offline);
             case AUTH:

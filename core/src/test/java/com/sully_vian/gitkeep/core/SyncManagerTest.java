@@ -112,6 +112,11 @@ class SyncManagerTest {
         assertEquals(SyncManager.Outcome.OK, result.outcome(), result.detail());
     }
 
+    private static void assertCounts(SyncManager.Result result, int pulled, int pushed) {
+        assertEquals(pulled, result.pulled(), "pulled");
+        assertEquals(pushed, result.pushed(), "pushed");
+    }
+
     private ObjectId remoteHead() throws IOException {
         try (Repository bare = Git.open(remoteDir.toFile()).getRepository()) {
             ObjectId id = bare.resolve("refs/heads/main");
@@ -139,6 +144,8 @@ class SyncManagerTest {
         SyncManager.Result result = sync(a);
         assertOk(result);
         assertFalse(result.changed());
+        // the setup commit and the note's
+        assertCounts(result, 0, 2);
         assertEquals(head(a), remoteHead());
         // the note was committed by the sync
         assertTrue(Git.wrap(a.repository()).status().call().isClean());
@@ -154,6 +161,9 @@ class SyncManagerTest {
         SyncManager.Result fromA = sync(b);
         assertOk(fromA);
         assertTrue(fromA.changed());
+        // same setup commit on both (same files, author and time): a's note in,
+        // b's note and the merge out
+        assertCounts(fromA, 1, 2);
         assertEquals("a\n", read(b, "a.md"));
         assertEquals(head(b), remoteHead());
 
@@ -161,12 +171,13 @@ class SyncManagerTest {
         SyncManager.Result fromB = sync(a);
         assertOk(fromB);
         assertTrue(fromB.changed());
+        assertCounts(fromB, 2, 0);
         assertEquals("b\n", read(a, "b.md"));
         assertEquals(head(b), head(a));
 
         write(a, "a.md", "a2\n");
-        assertOk(sync(a));
-        assertOk(sync(b));
+        assertCounts(sync(a), 0, 1);
+        assertCounts(sync(b), 1, 0);
         assertEquals("a2\n", read(b, "a.md"));
         assertEquals(head(a), head(b));
     }
@@ -184,7 +195,10 @@ class SyncManagerTest {
         write(a, "a.md", "a2\n");
         write(b, "b.md", "b2\n");
         assertOk(sync(a));
-        assertOk(sync(b));
+        SyncManager.Result merged = sync(b);
+        assertOk(merged);
+        // a's edit in; b's edit and the merge out
+        assertCounts(merged, 1, 2);
 
         RevCommit merge = lastCommit(b);
         assertEquals(2, merge.getParentCount());
@@ -207,6 +221,7 @@ class SyncManagerTest {
         SyncManager.Result again = sync(a);
         assertOk(again);
         assertFalse(again.changed());
+        assertCounts(again, 0, 0);
         assertEquals(before, head(a));
         assertEquals(before, remoteHead());
     }
@@ -290,6 +305,8 @@ class SyncManagerTest {
         assertTrue(logs.contains("push refused, the remote moved: once more"), logs.toString());
         assertOk(result);
         assertTrue(result.changed());
+        // b's edit in; a's edit and the merge out, once
+        assertCounts(result, 1, 2);
         assertEquals("b2\n", read(a, "b.md"));
         assertEquals(head(a), remoteHead());
     }

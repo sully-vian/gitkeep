@@ -28,6 +28,9 @@
     <string name="sync_not_set_up">Sync not set up</string>
     <string name="sync_never">Never synced</string>
     <string name="sync_ok">Synced %1$s</string>
+    <!-- appended to sync_ok: counts of commits -->
+    <string name="sync_pulled">, %1$d pulled</string>
+    <string name="sync_pushed">, %1$d pushed</string>
     <string name="sync_offline">Offline</string>
     <string name="sync_auth">Error: wrong username or token</string>
     <string name="sync_error">Error: %1$s</string>
