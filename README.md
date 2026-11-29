@@ -63,38 +63,36 @@ Names are titles, so the app's log file, meant to be shared for troubleshooting,
 
 ## Sync
 
-The repository is synced with a remote host over HTTPS, with a username and a personal access token, by `SyncManager`. A sync:
+`SyncManager` syncs with a remote over HTTPS, with a username and a personal access token:
 
-1. commits whatever is pending;
-2. fetches the remote (`origin`);
-3. merges its branch into the local one: a fast-forward when the phone has nothing new, else a merge commit by the app's author (see "Conflicts" for its message);
-4. pushes when the phone has commits the remote doesn't, and when the remote moved in the meantime (another device pushed), fetches, merges and pushes once more.
+1. commit what's pending;
+2. fetch `origin`;
+3. merge its branch: a fast-forward when the phone has nothing new, else a merge commit (see "Conflicts");
+4. push when ahead. If another device pushed meanwhile, fetch, merge and push once more.
 
-Fetching and pushing run on a thread of their own, committing and merging on the thread that saves the notes: saving a note never waits for the network, and a merge never runs while a note is being written. Only one sync runs at a time.
+Fetch and push run on their own thread; commit and merge run on the thread that saves notes, so saving never waits for the network. One sync at a time.
 
-A sync ends with one of: done, offline (the host can't be reached), credentials refused, or another error with a short explanation. Credentials written in the URL (`https://user:token@…`) are refused: they would be saved in the repository's config in clear. The token is never logged; the sync's own log lines name the host only.
+A sync ends as done, offline, credentials refused, or an error with a short reason. Credentials in the URL (`https://user:token@…`) are refused, since they'd be stored in clear in the repository's config. Logs name the host, never the token.
 
 ### In the app
 
-The Sync button is in the list's app bar; while the remote isn't set up, it opens the settings. The app bar's subtitle tells how the last sync ended: "Synced 2 minutes ago, 3 pulled, 1 pushed" (counts of commits: pulled, the remote's commits the phone didn't have; pushed, the phone's commits the remote didn't have, a merge commit included; a count of zero isn't shown), "Syncing…", "Offline" (checked before trying, so no time is lost waiting for the network), "Error: wrong username or token", or "Error: …". The list reloads after every sync. Sync only starts from the list, so no note is open while a sync changes the notes.
+The Sync button is in the list's app bar; until a remote is set, it opens the settings. The subtitle shows the last result: "Synced 2 minutes ago, 3 pulled, 1 pushed" (commits; zero counts hidden), "Syncing…", "Offline" (checked before trying), "Error: wrong username or token", "Error: …". The list reloads after each sync. Syncs start only from the list, so no note is open while one changes the files.
 
 ### Settings and the token
 
-The settings screen (list menu → Settings) holds the repository's HTTPS URL, the username, the personal access token, and the author of the commits. The author applies to the next commit; left empty, it is `gitkeep <gitkeep@localhost>`.
-
-Everything but the token is saved in clear in the app's preferences: none of it is secret. The token is encrypted (AES-256-GCM) with a key of the Android Keystore, which never leaves it and only this app can use, and only the encrypted token and its IV are saved, in a separate file. A token that can't be decrypted, e.g. after the app's files were restored on another phone without the key, counts as not set and has to be typed again. The settings screen only says whether a token is set.
+Settings (list menu) hold the HTTPS URL, the username, the token, and the commits' author (`gitkeep <gitkeep@localhost>` when empty). All but the token are plain preferences. The token is encrypted (AES-256-GCM) with an Android Keystore key that only this app can use; a token that can't be decrypted (e.g. app data restored on another phone) counts as not set. The screen only shows whether a token is set.
 
 ### Conflicts
 
-A conflict never stops a sync and never loses text. When both sides changed the same file, the merge decides on its own:
+A conflict never stops a sync and never loses text:
 
-- **A text file changed on both sides, in the same lines:** the merged file has the lines of both, this side's first, without conflict markers. It may need tidying, but nothing is lost. Changes in different lines merge without anything special, as with any git merge.
-- **A file edited on one side and deleted on the other:** the file is kept, with the edit. This is also what a note renamed on one side and edited on the other gives: the phone's merge doesn't detect renames, so the note is there twice, under both names, and nothing is lost. Git on a computer detects renames, and puts the edit in the renamed file.
-- **A binary file changed on both sides (rare: the app only makes text):** this side's version is kept; the other one stays in the history.
+- **A text file changed on both sides in the same lines:** both versions' lines are kept, this side's first, without markers.
+- **A file edited on one side, deleted on the other:** kept, with the edit. A note renamed on one side and edited on the other thus exists under both names: the phone's merge doesn't detect renames (git on a computer does).
+- **A binary file changed on both sides:** this side's version is kept.
 
-The phone does this itself, for every text file whatever its extension: JGit 5.13 doesn't apply `merge=union`, so the app joins the lines of each conflicted file from the three versions (the common one, the phone's and the remote's). Git on a computer does the same for the files `.gitattributes` gives `merge=union` (`.md` by default), with its own merge message; an edit against a delete still stops it there, and is settled by hand.
+JGit 5.13 ignores `merge=union`, so the phone does this itself, for every text file. Git on a computer does the same for files that `.gitattributes` marks `merge=union` (`.md` by default); there, an edit against a delete still needs settling by hand.
 
-The merge commit says what was decided, one line per file, so a joined note can be found and tidied later. Its subject always starts with "Merge":
+The merge commit's subject is always `Merge remote changes`, followed by its decisions, if any, so a joined note can be found and tidied later:
 
 ```
 Merge remote changes
@@ -104,15 +102,13 @@ Keep work/todo.txt, deleted on one side
 Keep photo.jpg, this side's version
 ```
 
-A merge with nothing to decide is just `Merge remote changes`.
-
-Everything pending is committed right before the merge, in the same task. A merge left unfinished by a sync killed halfway is undone when the repository is opened; the next sync merges again.
+Pending changes are committed right before the merge. A merge left unfinished by a killed sync is undone when the repository opens; the next sync merges again.
 
 ### First sync with a remote
 
-The first sync with a remote (or with a new URL: what was known of the old remote is forgotten) connects the two sides:
+On the first sync with a remote (or a new URL, which forgets the old one):
 
-- The local branch takes the name of the remote's default branch (`main`, `master`…), so that both sides talk about the same branch. Upstream settings are written, so that git on a computer, given a copy of the repository, knows what to pull.
-- The remote is empty: the phone's history is pushed.
-- The phone has nothing of its own yet, only the setup commit's files: it takes the remote's files as they are, with its history, then adds the setup files if the remote lacks them, and pushes that commit.
-- Both sides have files: the two histories are merged (two notes with the same path on both sides are joined like any conflict), then pushed.
+- The local branch takes the remote's default branch name, and upstream settings are written, so git on a computer knows what to pull from a copy of the repository.
+- Remote empty: the phone's history is pushed.
+- Phone with only its setup commit: it takes the remote as it is, adds the setup files if missing, and pushes.
+- Files on both sides: the histories are merged (same paths joined), then pushed.
