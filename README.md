@@ -34,7 +34,7 @@ The note's body, in Markdown.
 - The body is everything after the closing `---`, without the blank line that follows it.
 - Files are UTF-8, with LF line endings and a final newline.
 - A file without a header is still a valid note: empty title, no tags.
-- A key written twice (what merging two edits of the same header line gives, see "Conflicts") loses neither value: two lists are joined, without repeats; two strings are joined with " / " (`title: "A"` and `title: "B"` read as the title "A / B"); anything else becomes a list of both values. The next save writes the key once.
+- A key written twice (what merging two edits of the same header line gives, see "Conflicts") loses neither value: two lists are joined, without repeats; two strings are joined with " / " (`title: "A"` and `title: "B"` read as the title "A / B"); an empty value gives way to the other; anything else becomes a list of both values. The next save writes the key once.
 
 ### What is *not* stored in the file
 

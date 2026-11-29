@@ -13,6 +13,8 @@ import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
 import org.yaml.snakeyaml.error.YAMLException;
+import org.yaml.snakeyaml.nodes.MappingNode;
+import org.yaml.snakeyaml.nodes.NodeTuple;
 import org.yaml.snakeyaml.representer.Representer;
 import org.yaml.snakeyaml.resolver.Resolver;
 
@@ -60,6 +62,10 @@ public final class NoteFormat {
      * <li>`title` must be a string, and `tags` a list of strings. A value that
      * doesn't fit is kept in {@link Note#extra}, like the keys the app doesn't
      * use (`created` included: dates aren't stored in notes).
+     * <li>A key written twice (what merging two edits of the same header line
+     * gives) loses neither value: two lists are joined without repeats, two
+     * strings are joined with " / ", an empty value gives way to the other, and
+     * anything else becomes a list of both values.
      * <li>Never fails: a file without a valid header (none, unclosed, invalid
      * YAML, not a mapping) is a note without a header, with the whole text as its
      * body, so that nothing is lost.
@@ -79,7 +85,7 @@ public final class NoteFormat {
 
         String title = "";
         List<String> tags = Collections.emptyList();
-        Map<String, @Nullable Object> extra = new LinkedHashMap<>();
+        Map<String, @Nullable Object> extra = new LinkedHashMap<String, @Nullable Object>();
         for (Map.Entry<String, @Nullable Object> entry : header.entrySet()) {
             String key = entry.getKey();
             Object value = entry.getValue();
@@ -268,11 +274,63 @@ public final class NoteFormat {
             protected void addImplicitResolvers() {
             }
         };
+        SafeConstructor joinsRepeatedKeys = new SafeConstructor(loaderOptions) {
+            // SnakeYAML's maps hold null for an empty value, whatever its types say
+            @SuppressWarnings("NullAway")
+            @Override
+            protected void constructMapping2ndStep(MappingNode node, Map<Object, Object> mapping) {
+                // every value of each key, before SnakeYAML keeps only the last
+                Map<Object, List<@Nullable Object>> values = new LinkedHashMap<>();
+                for (NodeTuple tuple : node.getValue()) {
+                    values.computeIfAbsent(constructObject(tuple.getKeyNode()), key -> new ArrayList<>())
+                            .add(constructObject(tuple.getValueNode()));
+                }
+                super.constructMapping2ndStep(node, mapping);
+                for (Map.Entry<Object, List<@Nullable Object>> entry : values.entrySet()) {
+                    List<@Nullable Object> all = entry.getValue();
+                    if (all.size() > 1) {
+                        Object joined = all.get(0);
+                        for (int i = 1; i < all.size(); i++) {
+                            joined = joinValues(joined, all.get(i));
+                        }
+                        mapping.put(entry.getKey(), joined);
+                    }
+                }
+            }
+        };
         return new Yaml(
-                new SafeConstructor(loaderOptions),
+                joinsRepeatedKeys,
                 new Representer(dumperOptions),
                 dumperOptions,
                 loaderOptions,
                 stringsOnly);
+    }
+
+    /** The two values of a key written twice, joined so that neither is lost. */
+    static @Nullable Object joinValues(@Nullable Object first, @Nullable Object second) {
+        // an empty value (null, or "" for `key:` with nothing after it) gives way
+        if (first == null || "".equals(first)) {
+            return second;
+        }
+        if (second == null || "".equals(second) || first.equals(second)) {
+            return first;
+        }
+        if (first instanceof List && second instanceof List) {
+            List<@Nullable Object> joined = new ArrayList<>();
+            joined.addAll((List<?>) first);
+            for (Object item : (List<?>) second) {
+                if (!joined.contains(item)) {
+                    joined.add(item);
+                }
+            }
+            return joined;
+        }
+        if (first instanceof String && second instanceof String) {
+            return first + " / " + second;
+        }
+        List<Object> both = new ArrayList<>();
+        both.add(first);
+        both.add(second);
+        return both;
     }
 }

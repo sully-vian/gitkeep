@@ -286,4 +286,44 @@ class NoteFormatTest {
         assertEquals(List.of("a", "b"), note.extra().get("title"));
         assertEquals("work", note.extra().get("tags"));
     }
+
+    // --- keys written twice (two edits of the same header line, joined by a merge)
+
+    @Test
+    void repeatedTitlesAreJoined() {
+        Note note = NoteFormat.parse("a.md", "---\ntitle: \"Phone\"\ntitle: \"Laptop\"\n---\n\nBody\n");
+        assertEquals("Phone / Laptop", note.title());
+        assertEquals("Body\n", note.content());
+        // written once from then on
+        assertEquals("---\ntitle: \"Phone / Laptop\"\n---\n\nBody\n", NoteFormat.serialize(note));
+    }
+
+    @Test
+    void repeatedTagsAreJoinedWithoutRepeats() {
+        Note note = NoteFormat.parse("a.md", "---\ntags: [\"a\", \"b\"]\ntags: [\"b\", \"c\"]\n---\n");
+        assertEquals(List.of("a", "b", "c"), note.tags());
+    }
+
+    @Test
+    void repeatedSameValueIsKeptOnce() {
+        Note note = NoteFormat.parse("a.md", "---\ntitle: \"x\"\ntitle: \"x\"\n---\n");
+        assertEquals("x", note.title());
+    }
+
+    @Test
+    void repeatedOtherValuesBecomeAList() {
+        Note note = NoteFormat.parse("a.md",
+                "---\nmeta: {a: \"1\"}\nmeta: {a: \"2\"}\nempty:\nempty: \"filled\"\n---\n");
+        assertEquals(List.of(Map.of("a", "1"), Map.of("a", "2")), note.extra().get("meta"));
+        assertEquals("filled", note.extra().get("empty"));
+        assertEquals("---\ntitle: \"\"\nmeta: [{\"a\": \"1\"}, {\"a\": \"2\"}]\nempty: \"filled\"\n---\n",
+                NoteFormat.serialize(note));
+    }
+
+    @Test
+    void stringRepeatedAsAListBecomesAList() {
+        Note note = NoteFormat.parse("a.md", "---\ntags: [\"a\"]\ntags: \"b\"\n---\n");
+        assertTrue(note.tags().isEmpty());
+        assertEquals(List.of(List.of("a"), "b"), note.extra().get("tags"));
+    }
 }
