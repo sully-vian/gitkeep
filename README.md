@@ -19,7 +19,7 @@ A name is refused when it is empty, contains `/`, starts with `.`, or is taken i
 
 Two devices can still create the same path before they sync; their merge joins the two files (see "Conflicts").
 
-In the app, a note is a `Note(path, content)`, with `name()` and `tag()` taken from the path. `NoteStore` lists, reads, writes, moves and deletes notes; a write goes through a temp file renamed over the note, so a crash never leaves half a note.
+In the app, a note is a `Note(path, content, readOnly)`, with `name()` and `tag()` taken from the path. `NoteStore` lists, reads, writes, moves and deletes notes; a write goes through a temp file renamed over the note, so a crash never leaves half a note.
 
 ## Git library
 

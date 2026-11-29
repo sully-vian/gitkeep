@@ -15,7 +15,7 @@ import java.time.Instant;
 import java.util.function.Consumer;
 
 /**
- * Rows of the note list: each note's title, and when it was last edited. {@link #submitList} compares the
+ * Rows of the note list: each note's path, and when it was last edited. {@link #submitList} compares the
  * new list with the old one, so that only the changed rows are redrawn.
  */
 final class NoteAdapter extends ListAdapter<NoteRow, NoteAdapter.Row> {
@@ -74,7 +74,7 @@ final class NoteAdapter extends ListAdapter<NoteRow, NoteAdapter.Row> {
     @Override
     public void onBindViewHolder(@NonNull Row row, int position) {
         NoteRow item = getItem(position);
-        row.title.setText(item.note().displayTitle());
+        row.title.setText(item.note().path());
         Instant edited = item.edited();
         if (edited == null) {
             row.edited.setVisibility(View.GONE);

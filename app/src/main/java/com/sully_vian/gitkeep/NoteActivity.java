@@ -19,8 +19,9 @@ import java.util.logging.Logger;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The note editor: the title and the Markdown body of one note. Saves by
- * itself: a moment after the last keystroke, and when leaving the screen.
+ * The note editor: the path of one note, not editable yet, and its whole
+ * content. Saves by itself: a moment after the last keystroke, and when leaving
+ * the screen. A read-only note (not valid UTF-8) can't be edited.
  *
  * <p>
  * Opened without {@link #EXTRA_PATH}, it starts a new note: its file name and
@@ -30,8 +31,8 @@ import org.jspecify.annotations.Nullable;
 public class NoteActivity extends AppCompatActivity {
 
     /**
-     * The file name of the note to open, e.g. "20261117-143052.md". Without it,
-     * a new note is started.
+     * The path of the note to open, e.g. "work/Standup.md". Without it, a new
+     * note is started.
      */
     public static final String EXTRA_PATH = "com.sully_vian.gitkeep.extra.PATH";
 
@@ -104,7 +105,8 @@ public class NoteActivity extends AppCompatActivity {
                 handler.postDelayed(saveLater, SAVE_DELAY_MS);
             }
         };
-        title.addTextChangedListener(saveWhenIdle);
+        // the name field comes with renaming; until then it only shows the path
+        title.setEnabled(false);
         body.addTextChangedListener(saveWhenIdle);
     }
 
@@ -167,7 +169,8 @@ public class NoteActivity extends AppCompatActivity {
         runOnUiThread(() -> {
             saved = empty;
             onDisk = false;
-            title.requestFocus();
+            title.setText(empty.path());
+            body.requestFocus();
         });
     }
 
@@ -197,9 +200,14 @@ public class NoteActivity extends AppCompatActivity {
             runOnUiThread(() -> {
                 saved = loaded;
                 onDisk = loadedOnDisk;
+                title.setText(loaded.path());
                 if (fillFields) {
-                    title.setText(loaded.title());
                     body.setText(loaded.content());
+                }
+                if (loaded.readOnly()) {
+                    body.setFocusable(false);
+                    body.setCursorVisible(false);
+                    body.setKeyListener(null);
                 }
             });
         } catch (IOException | IllegalArgumentException e) {
@@ -212,15 +220,14 @@ public class NoteActivity extends AppCompatActivity {
     }
 
     /**
-     * Writes the fields to the note's file, on the I/O thread, when they differ
-     * from what's on disk. Everything else in the note (tags, other header keys)
-     * is kept as it was read.
+     * Writes the content to the note's file, on the I/O thread, when it differs
+     * from what's on disk. A read-only note is never written.
      */
     private void save() {
-        if (saved == null) {
+        if (saved == null || saved.readOnly()) {
             return;
         }
-        Note edited = saved.withTitle(title.getText().toString()).withContent(body.getText().toString());
+        Note edited = saved.withContent(body.getText().toString());
         if (edited.equals(saved)) {
             return;
         }

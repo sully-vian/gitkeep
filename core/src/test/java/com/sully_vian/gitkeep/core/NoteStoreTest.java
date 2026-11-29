@@ -2,6 +2,7 @@ package com.sully_vian.gitkeep.core;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -11,7 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.OffsetDateTime;
 import java.util.List;
-import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -25,8 +26,10 @@ class NoteStoreTest {
     @TempDir
     Path dir;
 
-    private void file(String name, String text) throws IOException {
-        Files.writeString(dir.resolve(name), text, StandardCharsets.UTF_8);
+    private void file(String path, String text) throws IOException {
+        Path file = dir.resolve(path);
+        Files.createDirectories(Objects.requireNonNull(file.getParent()));
+        Files.writeString(file, text, StandardCharsets.UTF_8);
     }
 
     private static List<String> paths(List<Note> notes) {
@@ -46,7 +49,7 @@ class NoteStoreTest {
     }
 
     @Test
-    void listsEveryFixture() throws IOException {
+    void listsEveryFixtureAsItIs() throws IOException {
         List<String> names;
         try (Stream<Path> files = Files.list(FIXTURES)) {
             names = files.map(TestFiles::name).sorted().toList();
@@ -57,59 +60,76 @@ class NoteStoreTest {
 
         List<Note> notes = new NoteStore(dir).list();
         assertEquals(names, paths(notes));
-        Note welcome = notes.get(names.indexOf("20261101-090000.md"));
-        assertEquals("Welcome to gitkeep", welcome.title());
+        for (Note note : notes) {
+            // the whole file, header included
+            assertEquals(Files.readString(FIXTURES.resolve(note.path())), note.content());
+        }
     }
 
     @Test
-    void sortedByFileName() throws IOException {
+    void everyFileAtAnyDepthIsANote() throws IOException {
         file("b.md", "");
-        file("a.md", "");
-        file("20261101-090000.md", "");
-        assertEquals(List.of("20261101-090000.md", "a.md", "b.md"), paths(new NoteStore(dir).list()));
+        file("todo.txt", "");
+        file("Ideas", "");
+        file("work/Standup.md", "");
+        file("work/meetings/Standup.md", "");
+        file("home/Standup.md", "");
+        assertEquals(List.of("Ideas", "b.md", "home/Standup.md", "todo.txt", "work/Standup.md",
+                "work/meetings/Standup.md"), paths(new NoteStore(dir).list()));
     }
 
     @Test
-    void onlyNoteFilesAreListed() throws IOException {
-        file("note.md", "");
-        file("notes.txt", "");
-        file("README", "");
-        file(".hidden.md", "");
-        Files.createDirectory(dir.resolve("folder.md"));
-        Files.createDirectory(dir.resolve("sub"));
-        Files.writeString(dir.resolve("sub/inside.md"), "");
-        assertEquals(List.of("note.md"), paths(new NoteStore(dir).list()));
+    void hiddenFilesAndFoldersAreNotNotes() throws IOException {
+        file("note", "");
+        file(".gitattributes", "");
+        file(".git/HEAD", "");
+        file("work/.a.tmp", "");
+        file("work/.hidden/inside.md", "");
+        Files.createDirectory(dir.resolve("empty"));
+        assertEquals(List.of("note"), paths(new NoteStore(dir).list()));
     }
 
     @Test
-    void unreadableFileIsLeftOut() throws IOException {
-        file("a.md", "fine");
-        Files.write(dir.resolve("b.md"), new byte[] { 'x', (byte) 0xC3 }); // cut UTF-8
-        file("c.md", "fine too");
-        assertEquals(List.of("a.md", "c.md"), paths(new NoteStore(dir).list()));
+    void symbolicLinksAreNotNotes() throws IOException {
+        file("real", "x");
+        file("folder/inside", "x");
+        Files.createSymbolicLink(dir.resolve("link"), dir.resolve("real"));
+        Files.createSymbolicLink(dir.resolve("linked-folder"), dir.resolve("folder"));
+        assertEquals(List.of("folder/inside", "real"), paths(new NoteStore(dir).list()));
     }
 
     @Test
-    void folderThatIsAFileFails() throws IOException {
+    void invalidUtf8IsListedReadOnly() throws IOException {
+        file("a", "fine");
+        Files.write(dir.resolve("photo.jpg"), new byte[] { 'x', (byte) 0xFF, (byte) 0xC3 });
+        List<Note> notes = new NoteStore(dir).list();
+        assertEquals(List.of("a", "photo.jpg"), paths(notes));
+        assertFalse(notes.get(0).readOnly());
+        assertTrue(notes.get(1).readOnly());
+    }
+
+    @Test
+    void fileInsteadOfFolderHasNoNotes() throws IOException {
         file("not-a-folder", "");
-        assertThrows(IOException.class, () -> new NoteStore(dir.resolve("not-a-folder")).list());
+        assertTrue(new NoteStore(dir.resolve("not-a-folder")).list().isEmpty());
     }
 
     // --- read
 
     @Test
-    void readsOneNote() throws IOException {
-        file("20261117-143052.md", "---\ntitle: \"Hello\"\n---\n\nBody\n");
-        Note note = new NoteStore(dir).read("20261117-143052.md");
-        assertEquals("20261117-143052.md", note.path());
-        assertEquals("Hello", note.title());
-        assertEquals("Body\n", note.content());
+    void readsTheWholeFile() throws IOException {
+        String text = "---\ntitle: \"Hello\"\n---\n\nBody\r\nno final newline";
+        file("work/Hello.md", text);
+        Note note = new NoteStore(dir).read("work/Hello.md");
+        assertEquals("work/Hello.md", note.path());
+        assertEquals(text, note.content());
+        assertFalse(note.readOnly());
     }
 
     @Test
     void readsUnicode() throws IOException {
-        file("a.md", "été 📝\n");
-        assertEquals("été 📝\n", new NoteStore(dir).read("a.md").content());
+        file("été 📝", "été 📝\n");
+        assertEquals("été 📝\n", new NoteStore(dir).read("été 📝").content());
     }
 
     @Test
@@ -118,77 +138,80 @@ class NoteStoreTest {
     }
 
     @Test
-    void invalidUtf8Fails() throws IOException {
-        Files.write(dir.resolve("a.md"), new byte[] { (byte) 0xFF });
-        assertThrows(IOException.class, () -> new NoteStore(dir).read("a.md"));
+    void invalidUtf8IsReadOnly() throws IOException {
+        Files.write(dir.resolve("a.md"), new byte[] { 'x', (byte) 0xFF });
+        Note note = new NoteStore(dir).read("a.md");
+        assertTrue(note.readOnly());
+        assertEquals("x\uFFFD", note.content());
     }
 
     @ParameterizedTest
-    @ValueSource(strings = { "../a.md", "sub/a.md", "sub\\a.md", ".hidden.md", "a.txt", "a" })
+    @ValueSource(strings = { "", "/a", "../a.md", "a/../b", "a//b", "a/", ".hidden.md", "work/.a", ".git/HEAD" })
     void pathOutsideTheNotesIsRefused(String path) {
         assertThrows(IllegalArgumentException.class, () -> new NoteStore(dir).read(path));
     }
 
     // --- write
 
-    private static Note note(String path, String title, String content) {
-        return new Note(path).withTitle(title).withContent(content);
+    /** Every file and folder under the notes folder, hidden ones included. */
+    private List<String> allFiles() throws IOException {
+        try (Stream<Path> files = Files.walk(dir)) {
+            return files.filter(f -> !f.equals(dir)).map(f -> dir.relativize(f).toString()).sorted().toList();
+        }
     }
 
-    /** Every file and folder in the notes folder, hidden ones included. */
-    private List<String> allFiles() throws IOException {
-        try (Stream<Path> files = Files.list(dir)) {
-            return files.map(TestFiles::name).sorted().toList();
-        }
+    @Test
+    void writesTheContentExactly() throws IOException {
+        String text = "---\ntitle: x\n---\nÉté 📝\r\nno final newline";
+        new NoteStore(dir).write(new Note("a.md", text));
+        assertArrayEquals(text.getBytes(StandardCharsets.UTF_8), Files.readAllBytes(dir.resolve("a.md")));
     }
 
     @Test
     void writtenNoteReadsBack() throws IOException {
         NoteStore store = new NoteStore(dir);
-        Note note = new Note("20261117-143052.md", "Été 📝", List.of("work"),
-                Map.of("status", "draft"), "Body\n");
+        Note note = new Note("Ideas", "Body\n");
         store.write(note);
-        assertEquals(note, store.read("20261117-143052.md"));
+        assertEquals(note, store.read("Ideas"));
     }
 
     @Test
-    void writesTheSerializedText() throws IOException {
-        Note note = note("a.md", "Été", "Body\n");
-        new NoteStore(dir).write(note);
-        assertArrayEquals(NoteFormat.serialize(note).getBytes(StandardCharsets.UTF_8),
-                Files.readAllBytes(dir.resolve("a.md")));
-    }
-
-    @Test
-    void writeCreatesTheFolder() throws IOException {
+    void writeCreatesTheFolders() throws IOException {
         Path notes = dir.resolve("notes");
-        new NoteStore(notes).write(note("a.md", "x", ""));
-        assertTrue(Files.isRegularFile(notes.resolve("a.md")));
+        new NoteStore(notes).write(new Note("work/meetings/a.md", "x"));
+        assertTrue(Files.isRegularFile(notes.resolve("work/meetings/a.md")));
     }
 
     @Test
     void writeReplacesTheFile() throws IOException {
         NoteStore store = new NoteStore(dir);
-        store.write(note("a.md", "old", "old body\n"));
-        store.write(note("a.md", "new", "new body\n"));
-        assertEquals("new", store.read("a.md").title());
-        assertEquals(List.of("a.md"), allFiles());
+        store.write(new Note("work/a.md", "old\n"));
+        store.write(new Note("work/a.md", "new\n"));
+        assertEquals("new\n", store.read("work/a.md").content());
+        assertEquals(List.of("work", "work/a.md"), allFiles());
+    }
+
+    @Test
+    void readOnlyNoteIsNeverWritten() throws IOException {
+        Files.write(dir.resolve("photo.jpg"), new byte[] { (byte) 0xFF });
+        NoteStore store = new NoteStore(dir);
+        Note photo = store.read("photo.jpg");
+        assertThrows(IllegalArgumentException.class, () -> store.write(photo));
+        assertArrayEquals(new byte[] { (byte) 0xFF }, Files.readAllBytes(dir.resolve("photo.jpg")));
     }
 
     @Test
     void failedWriteLeavesNoTempFile() throws IOException {
         // a folder where the note's file should be: the final rename fails
-        Files.createDirectory(dir.resolve("a.md"));
-        Files.writeString(dir.resolve("a.md/inside"), "");
-        assertThrows(IOException.class, () -> new NoteStore(dir).write(note("a.md", "x", "")));
-        assertEquals(List.of("a.md"), allFiles());
+        file("a.md/inside", "");
+        assertThrows(IOException.class, () -> new NoteStore(dir).write(new Note("a.md", "x")));
+        assertEquals(List.of("a.md", "a.md/inside"), allFiles());
     }
 
     @ParameterizedTest
-    @ValueSource(strings = { "../a.md", ".hidden.md", "a.txt" })
+    @ValueSource(strings = { "../a.md", ".hidden.md", "a/.b" })
     void writeOutsideTheNotesIsRefused(String path) throws IOException {
-        assertThrows(IllegalArgumentException.class,
-                () -> new NoteStore(dir).write(note(path, "x", "")));
+        assertThrows(IllegalArgumentException.class, () -> new NoteStore(dir).write(new Note(path, "x")));
         assertTrue(allFiles().isEmpty());
     }
 
@@ -203,13 +226,34 @@ class NoteStoreTest {
     }
 
     @Test
+    void deleteRemovesTheFoldersLeftEmpty() throws IOException {
+        file("work/meetings/a.md", "");
+        file("work/b.md", "");
+        NoteStore store = new NoteStore(dir);
+        store.delete("work/meetings/a.md");
+        assertEquals(List.of("work", "work/b.md"), allFiles());
+        store.delete("work/b.md");
+        assertTrue(allFiles().isEmpty());
+        // the notes folder itself stays
+        assertTrue(Files.isDirectory(dir));
+    }
+
+    @Test
+    void folderWithHiddenFilesIsKept() throws IOException {
+        file("work/a.md", "");
+        file("work/.keep", "");
+        new NoteStore(dir).delete("work/a.md");
+        assertEquals(List.of("work", "work/.keep"), allFiles());
+    }
+
+    @Test
     void deleteMissingNoteDoesNothing() throws IOException {
         new NoteStore(dir).delete("missing.md");
         assertTrue(allFiles().isEmpty());
     }
 
     @ParameterizedTest
-    @ValueSource(strings = { "../a.md", ".hidden.md", "a.txt" })
+    @ValueSource(strings = { "../a.md", ".hidden.md", "a/.b" })
     void deleteOutsideTheNotesIsRefused(String path) {
         assertThrows(IllegalArgumentException.class, () -> new NoteStore(dir).delete(path));
     }
@@ -271,7 +315,7 @@ class NoteStoreTest {
     void newPathIsAValidNotePath() throws IOException {
         NoteStore store = new NoteStore(dir);
         String path = store.newPath(CREATED);
-        store.write(new Note(path).withTitle("x"));
-        assertEquals("x", store.read(path).title());
+        store.write(new Note(path, "x"));
+        assertEquals("x", store.read(path).content());
     }
 }

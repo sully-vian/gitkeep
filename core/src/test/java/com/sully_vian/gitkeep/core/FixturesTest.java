@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
-/** Checks that the tests can reach the shared fixtures/ folder (used by the note format tests). */
+/** Checks that the tests can reach the shared fixtures/ folder (used by the note store tests). */
 class FixturesTest {
 
     @Test

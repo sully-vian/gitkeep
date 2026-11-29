@@ -8,29 +8,38 @@ import java.nio.charset.CharsetDecoder;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
-import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import org.jspecify.annotations.Nullable;
 
 /**
- * The notes of one folder: every ".md" file directly in it is a note, and its
- * file name is the note's path. Subfolders, hidden files (".x.md") and other
- * files are ignored.
+ * The notes of one folder: every file in it is a note, at any depth, except
+ * hidden ones (a name starting with ".", or anything inside a folder whose name
+ * does: ".git", temp files). A note's path is where its file is, from the
+ * folder, with "/" between folders.
+ *
+ * <p>
+ * Files are read and written as they are: the content is the whole file, as
+ * UTF-8, and nothing is added to it.
  *
  * <p>
  * Blocking file I/O: call it off the main thread.
  *
  * <p>
- * Logs file names only, never what's in the notes.
+ * Logs name no note: a note's path is its name, i.e. its title.
  */
 public final class NoteStore {
 
@@ -49,63 +58,94 @@ public final class NoteStore {
     }
 
     /**
-     * Reads every note of the folder, sorted by file name. A file that can't be
-     * read (I/O error, not UTF-8) is left out rather than failing the whole list.
-     * A missing folder has no notes.
+     * Reads every note of the folder, at any depth, sorted by path. A file that
+     * can't be read (I/O error) is left out rather than failing the whole list.
+     * Symbolic links aren't followed, nor taken for notes. A missing folder has
+     * no notes.
      *
      * @throws IOException when the folder itself can't be listed
      */
     public List<Note> list() throws IOException {
-        List<String> names = new ArrayList<>();
-        try (DirectoryStream<Path> files = Files.newDirectoryStream(dir)) {
-            for (Path file : files) {
-                // entries listed from a folder always have a name
-                Path fileName = file.getFileName();
-                if (fileName == null) {
-                    continue;
-                }
-                String name = fileName.toString();
-                if (isNoteName(name) && Files.isRegularFile(file)) {
-                    names.add(name);
-                }
-            }
-        } catch (NoSuchFileException e) {
+        if (!Files.isDirectory(dir)) {
             LOG.info("no notes folder yet: " + dir);
             return new ArrayList<>();
         }
-        Collections.sort(names);
+        List<String> paths = new ArrayList<>();
+        Files.walkFileTree(dir, new SimpleFileVisitor<Path>() {
+            @Override
+            public FileVisitResult preVisitDirectory(Path folder, BasicFileAttributes attributes) {
+                return folder.equals(dir) || !isHidden(folder) ? FileVisitResult.CONTINUE
+                        : FileVisitResult.SKIP_SUBTREE;
+            }
+
+            @Override
+            public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
+                if (attributes.isRegularFile() && !isHidden(file)) {
+                    paths.add(pathOf(file));
+                }
+                return FileVisitResult.CONTINUE;
+            }
+
+            @Override
+            public FileVisitResult visitFileFailed(Path file, IOException e) {
+                // one unreadable folder must not hide the other notes
+                LOG.log(Level.WARNING, "skipped an unreadable entry", e);
+                return FileVisitResult.CONTINUE;
+            }
+        });
+        Collections.sort(paths);
 
         List<Note> notes = new ArrayList<>();
-        for (String name : names) {
+        for (String path : paths) {
             try {
-                notes.add(read(name));
+                notes.add(read(path));
             } catch (IOException e) {
                 // left out: one bad file must not hide the other notes
-                LOG.log(Level.WARNING, "skipped unreadable note: " + name, e);
+                LOG.log(Level.WARNING, "skipped an unreadable note", e);
             }
         }
-        LOG.info("listed " + notes.size() + " notes (" + (names.size() - notes.size()) + " skipped)");
+        LOG.info("listed " + notes.size() + " notes (" + (paths.size() - notes.size()) + " skipped)");
         return notes;
     }
 
-    /**
-     * Reads one note.
-     *
-     * @param path the note's file name, e.g. "20261117-143052.md"
-     * @throws IllegalArgumentException when the path isn't the name of a note
-     *                                  of this folder (e.g. "../x.md", ".x.md")
-     * @throws IOException              when the file can't be read, or isn't
-     *                                  valid UTF-8 (reading it anyway would
-     *                                  corrupt it on the next save)
-     */
-    public Note read(String path) throws IOException {
-        byte[] bytes = Files.readAllBytes(resolve(path));
-        return NoteFormat.parse(path, decodeUtf8(bytes));
+    private static boolean isHidden(Path file) {
+        Path name = file.getFileName();
+        return name != null && name.toString().startsWith(".");
+    }
+
+    /** "work/meetings/Standup.md": from the folder, "/" between folders. */
+    private String pathOf(Path file) {
+        StringBuilder path = new StringBuilder();
+        for (Path part : dir.relativize(file)) {
+            if (path.length() > 0) {
+                path.append('/');
+            }
+            path.append(part);
+        }
+        return path.toString();
     }
 
     /**
-     * Writes a note to its file, creating the folder if needed, and replacing the
-     * file if it exists.
+     * Reads one note. A file that isn't valid UTF-8 is read with replacement
+     * characters, as a read-only note.
+     *
+     * @param path the note's path, e.g. "work/Standup.md"
+     * @throws IllegalArgumentException when the path isn't one of a note of
+     *                                  this folder (e.g. "../x", ".x", "a/.b/c")
+     * @throws IOException              when the file can't be read
+     */
+    public Note read(String path) throws IOException {
+        byte[] bytes = Files.readAllBytes(resolve(path));
+        try {
+            return new Note(path, decodeUtf8(bytes));
+        } catch (CharacterCodingException e) {
+            return new Note(path, new String(bytes, StandardCharsets.UTF_8), true);
+        }
+    }
+
+    /**
+     * Writes a note's content to its file, exactly, creating its folders if
+     * needed, and replacing the file if it exists.
      *
      * <p>
      * Atomic: the text goes to a hidden temp file in the same folder, forced to
@@ -113,17 +153,21 @@ public final class NoteStore {
      * the old file or the new one, never half a note. The temp file starts with
      * "." so that {@link #list()} never takes it for a note.
      *
-     * @throws IllegalArgumentException when the note's path isn't the name of a
-     *                                  note of this folder
+     * @throws IllegalArgumentException when the note's path isn't one of a note
+     *                                  of this folder, or the note is read-only
      * @throws IOException              when the file can't be written; the old
      *                                  file, if any, is then unchanged
      */
     public void write(Note note) throws IOException {
+        if (note.readOnly()) {
+            throw new IllegalArgumentException("read-only note, not valid UTF-8");
+        }
         Path file = resolve(note.path());
-        byte[] bytes = NoteFormat.serialize(note).getBytes(StandardCharsets.UTF_8);
+        byte[] bytes = note.content().getBytes(StandardCharsets.UTF_8);
 
-        Files.createDirectories(dir);
-        Path temp = Files.createTempFile(dir, ".", ".tmp");
+        Path folder = Objects.requireNonNull(file.getParent());
+        Files.createDirectories(folder);
+        Path temp = Files.createTempFile(folder, ".", ".tmp");
         try {
             try (FileChannel channel = FileChannel.open(temp, StandardOpenOption.WRITE)) {
                 ByteBuffer buffer = ByteBuffer.wrap(bytes);
@@ -133,7 +177,7 @@ public final class NoteStore {
                 channel.force(true);
             }
             Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE);
-            LOG.info("wrote " + note.path());
+            LOG.info("wrote a note");
         } finally {
             // only still there when something failed
             Files.deleteIfExists(temp);
@@ -141,15 +185,30 @@ public final class NoteStore {
     }
 
     /**
-     * Deletes a note's file. Deleting a note that doesn't exist does nothing.
+     * Deletes a note's file, then the folders it leaves empty. Deleting a note
+     * that doesn't exist does nothing.
      *
-     * @throws IllegalArgumentException when the path isn't the name of a note of
-     *                                  this folder
+     * @throws IllegalArgumentException when the path isn't one of a note of this
+     *                                  folder
      * @throws IOException              when the file can't be deleted
      */
     public void delete(String path) throws IOException {
-        if (Files.deleteIfExists(resolve(path))) {
-            LOG.info("deleted " + path);
+        Path file = resolve(path);
+        if (Files.deleteIfExists(file)) {
+            LOG.info("deleted a note");
+            removeEmptyFolders(file.getParent());
+        }
+    }
+
+    /** Removes the folder and its parents, up to the notes folder, while empty. */
+    private void removeEmptyFolders(@Nullable Path folder) throws IOException {
+        for (Path f = folder; f != null && !f.equals(dir) && f.startsWith(dir); f = f.getParent()) {
+            try (DirectoryStream<Path> entries = Files.newDirectoryStream(f)) {
+                if (entries.iterator().hasNext()) {
+                    return;
+                }
+            }
+            Files.delete(f);
         }
     }
 
@@ -176,20 +235,23 @@ public final class NoteStore {
     }
 
     /**
-     * A ".md" file name directly in the folder: no separator (so nothing like
-     * "../x.md"), and not hidden (".x.md").
+     * A note's path: names separated by "/", none empty or hidden. So nothing
+     * absolute, nothing like "../x" or "a//b", and nothing hidden.
      */
-    private static boolean isNoteName(String name) {
-        return name.endsWith(EXTENSION)
-                && !name.startsWith(".")
-                && !name.contains("/")
-                && !name.contains("\\");
+    static boolean isNotePath(String path) {
+        for (String name : path.split("/", -1)) {
+            if (name.isEmpty() || name.startsWith(".")) {
+                return false;
+            }
+        }
+        return true;
     }
 
-    /** The file of a note, refusing anything outside the folder. */
+    /** The file of a note, refusing anything outside the folder or hidden. */
     private Path resolve(String path) {
-        if (!isNoteName(path)) {
-            throw new IllegalArgumentException("not a note file name: " + path);
+        if (!isNotePath(path)) {
+            // not logged with the path: it may be a note's name
+            throw new IllegalArgumentException("not a note path");
         }
         return dir.resolve(path);
     }
