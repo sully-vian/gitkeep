@@ -19,7 +19,7 @@ A name is refused when it is empty, contains `/`, starts with `.`, is longer tha
 
 Two devices can still create the same path before they sync; their merge joins the two files (see "Conflicts").
 
-The list shows each note's name, tag and last edit, last edited first, with notes never committed on top. The editor shows the name, checked while typed, and the whole file; the note is renamed when the editor is closed, unless the name is refused: it then keeps its name, and a message says so.
+The list shows each note's name, tag and last edit, last edited first, with notes never committed on top. The editor shows the name, checked while typed, and the whole file; the note is renamed when the editor is left, unless the name is refused: it then keeps its name, and a message says so. A new note left empty isn't created, even with a name typed; a message says so too.
 
 In the app, a note is a `Note(path, content, readOnly)`, with `name()` and `tag()` taken from the path. `NoteStore` lists, reads, writes, moves and deletes notes; a write goes through a temp file renamed over the note, so a crash never leaves half a note.
 
@@ -49,7 +49,7 @@ Each time the repository is opened, also one cloned or made by hand:
 
 ### Commits
 
-A commit takes every change of the work tree since the last one. The app commits when the editor is left (not on each autosave, nor on a rotation), once the "Undo" of a delete is gone, and at launch for anything left uncommitted. A note renamed in the editor is moved when the editor is closed, then committed.
+A commit takes every change of the work tree since the last one. The app commits when the editor is left (not on each autosave, nor on a rotation), once the "Undo" of a delete is gone, and at launch for anything left uncommitted. A note renamed in the editor is moved when the editor is left, then committed.
 
 Messages name the files by their path, never their content: `Edit Groceries.md` for one file, else a summary and one line per file. A delete and an add with similar content are a rename (git's rename detection):
 
@@ -61,7 +61,7 @@ Edit work/meetings/Standup.md
 Rename todo.txt to work/todo.txt
 ```
 
-Names are titles, so the app's log file, meant to be shared for troubleshooting, writes a short hash of a note's path instead (`note 3f2a9c01`), also for the paths in error messages.
+Names are titles, so the app's log file, meant to be shared for troubleshooting, writes a short hash of a note's path instead (`note 3f2a9c01`), also for the paths in error messages; so does logcat. The messages of git errors are left out, since they name files from the repository's root.
 
 ## Sync
 

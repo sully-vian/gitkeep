@@ -69,6 +69,7 @@ final class GitDates {
             return;
         }
         int commits = 0;
+        long start = System.nanoTime();
         try (RevWalk walk = new RevWalk(repository)) {
             walk.setFirstParent(true);
             walk.markStart(walk.parseCommit(head));
@@ -83,7 +84,7 @@ final class GitDates {
             }
         }
         upTo = head;
-        LOG.info("dates read, new commits: " + commits);
+        LOG.info("dates read, new commits: " + commits + ", in " + (System.nanoTime() - start) / 1_000_000 + " ms");
     }
 
     /** The dates of the files in the last commit, by path: a copy. */

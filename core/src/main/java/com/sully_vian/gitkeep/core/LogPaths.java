@@ -1,9 +1,19 @@
 package com.sully_vian.gitkeep.core;
 
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.Deque;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -62,6 +72,71 @@ public final class LogPaths {
      * @param notesDir the notes folder, as the text writes it, without a final "/"
      */
     public static String scrub(String text, String notesDir) {
+        return scrub(text, Collections.singletonList(notesDir));
+    }
+
+    /**
+     * {@link #scrub(String, String)} for each way of writing the notes folder:
+     * on Android, "/data/user/0/…" and "/data/data/…" are the same folder.
+     */
+    public static String scrub(String text, List<String> notesDirs) {
+        String scrubbed = text;
+        for (String notesDir : notesDirs) {
+            scrubbed = scrubOne(scrubbed, notesDir);
+        }
+        return scrubbed;
+    }
+
+    /**
+     * An error's stack trace, as printStackTrace writes it, safe for the logs:
+     * the paths inside the notes folder are hashed ({@link #scrub}), and the
+     * messages of JGit's exceptions are hidden. JGit names files from the
+     * repository's root ("work/Doctor appointment.md"), which nothing tells
+     * apart from other words; what failed stays in the exception's class and
+     * stack.
+     */
+    public static String trace(Throwable error, List<String> notesDirs) {
+        StringWriter out = new StringWriter();
+        error.printStackTrace(new PrintWriter(out));
+        String text = out.toString();
+        List<String> hidden = new ArrayList<>(jgitMessages(error));
+        // longest first: a message may contain a shorter one
+        hidden.sort(Comparator.comparingInt(String::length).reversed());
+        for (String message : hidden) {
+            text = text.replace(message, HIDDEN);
+        }
+        return scrub(text, notesDirs);
+    }
+
+    /** What replaces a hidden message. */
+    static final String HIDDEN = "(message hidden)";
+
+    /** The messages of the JGit exceptions among the error, its causes and suppressed errors. */
+    private static Set<String> jgitMessages(Throwable error) {
+        Set<String> messages = new HashSet<>();
+        Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        Deque<Throwable> todo = new ArrayDeque<>();
+        todo.add(error);
+        while (!todo.isEmpty()) {
+            Throwable next = todo.remove();
+            if (!seen.add(next)) {
+                continue;
+            }
+            String message = next.getMessage();
+            if (next.getClass().getName().startsWith("org.eclipse.jgit.") && message != null
+                    && !message.isEmpty()) {
+                messages.add(message);
+            }
+            Throwable cause = next.getCause();
+            if (cause != null) {
+                todo.add(cause);
+            }
+            Collections.addAll(todo, next.getSuppressed());
+        }
+        return messages;
+    }
+
+    private static String scrubOne(String text, String notesDir) {
         Pattern path = Pattern.compile(Pattern.quote(notesDir + "/") + "(.*?)(?= -> |\r?$)", Pattern.MULTILINE);
         Matcher matcher = path.matcher(text);
         StringBuffer scrubbed = new StringBuffer();

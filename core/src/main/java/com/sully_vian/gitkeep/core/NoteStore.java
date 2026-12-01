@@ -70,29 +70,9 @@ public final class NoteStore {
             LOG.info("no notes folder yet: " + dir);
             return new ArrayList<>();
         }
-        List<String> paths = new ArrayList<>();
-        Files.walkFileTree(dir, new SimpleFileVisitor<Path>() {
-            @Override
-            public FileVisitResult preVisitDirectory(Path folder, BasicFileAttributes attributes) {
-                return folder.equals(dir) || !isHidden(folder) ? FileVisitResult.CONTINUE
-                        : FileVisitResult.SKIP_SUBTREE;
-            }
-
-            @Override
-            public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
-                if (attributes.isRegularFile() && !isHidden(file)) {
-                    paths.add(pathOf(file));
-                }
-                return FileVisitResult.CONTINUE;
-            }
-
-            @Override
-            public FileVisitResult visitFileFailed(Path file, IOException e) {
-                // one unreadable folder must not hide the other notes
-                LOG.log(Level.WARNING, "skipped an unreadable entry", e);
-                return FileVisitResult.CONTINUE;
-            }
-        });
+        NoteFinder finder = new NoteFinder();
+        Files.walkFileTree(dir, finder);
+        List<String> paths = finder.paths;
         Collections.sort(paths);
 
         List<Note> notes = new ArrayList<>();
@@ -106,6 +86,49 @@ public final class NoteStore {
         }
         LOG.info("listed " + notes.size() + " notes (" + (paths.size() - notes.size()) + " skipped)");
         return notes;
+    }
+
+    /**
+     * Collects the paths of the notes while walking the folder. An entry or a
+     * folder that can't be read is skipped and logged: one bad folder must not
+     * hide the other notes.
+     */
+    final class NoteFinder extends SimpleFileVisitor<Path> {
+
+        final List<String> paths = new ArrayList<>();
+
+        @Override
+        public FileVisitResult preVisitDirectory(Path folder, BasicFileAttributes attributes) {
+            return folder.equals(dir) || !isHidden(folder) ? FileVisitResult.CONTINUE
+                    : FileVisitResult.SKIP_SUBTREE;
+        }
+
+        @Override
+        public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
+            if (attributes.isRegularFile() && !isHidden(file)) {
+                paths.add(pathOf(file));
+            }
+            return FileVisitResult.CONTINUE;
+        }
+
+        /** A file or folder that can't be opened at all. */
+        @Override
+        public FileVisitResult visitFileFailed(Path file, IOException e) {
+            LOG.log(Level.WARNING, "skipped an unreadable entry", e);
+            return FileVisitResult.CONTINUE;
+        }
+
+        /**
+         * A folder whose entries stopped being readable partway: the entries read
+         * so far are kept. The default would rethrow, failing the whole list.
+         */
+        @Override
+        public FileVisitResult postVisitDirectory(Path folder, @Nullable IOException e) {
+            if (e != null) {
+                LOG.log(Level.WARNING, "skipped the rest of an unreadable folder", e);
+            }
+            return FileVisitResult.CONTINUE;
+        }
     }
 
     private static boolean isHidden(Path file) {

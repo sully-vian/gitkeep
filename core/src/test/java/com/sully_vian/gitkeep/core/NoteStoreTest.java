@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.OffsetDateTime;
@@ -73,6 +74,18 @@ class NoteStoreTest {
         }
         // the files that aren't UTF-8: an image, and text in another encoding
         assertEquals(List.of("français/Latin-1.txt", "photos/pixel.png"), readOnly);
+    }
+
+    @Test
+    void folderFailingPartwayKeepsTheOtherNotes() throws IOException {
+        NoteStore store = new NoteStore(dir);
+        NoteStore.NoteFinder finder = store.new NoteFinder();
+        // what walkFileTree reports when a folder's entries fail partway
+        assertEquals(FileVisitResult.CONTINUE,
+                finder.postVisitDirectory(dir.resolve("work"), new IOException("entries failed")));
+        assertEquals(FileVisitResult.CONTINUE, finder.postVisitDirectory(dir.resolve("work"), null));
+        assertEquals(FileVisitResult.CONTINUE,
+                finder.visitFileFailed(dir.resolve("work"), new IOException("not readable")));
     }
 
     @Test

@@ -14,6 +14,8 @@
     <string name="name_taken">Another note or folder has this name</string>
     <!-- when leaving the editor with a refused name: the name kept, then why -->
     <string name="name_refused">Kept the name %1$s. %2$s</string>
+    <!-- leaving a new note with a name typed but nothing else -->
+    <string name="empty_note_not_created">Empty note not created</string>
     <string name="note_not_renamed">Couldn\'t rename this note</string>
     <!-- second line of a row in the list: tag, then last edit -->
     <string name="row_tag_and_edit">%1$s · %2$s</string>

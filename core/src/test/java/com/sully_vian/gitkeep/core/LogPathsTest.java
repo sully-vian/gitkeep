@@ -5,7 +5,11 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
+import java.nio.file.NoSuchFileException;
 import java.util.Arrays;
+import java.util.List;
+import org.eclipse.jgit.api.errors.CheckoutConflictException;
 import org.junit.jupiter.api.Test;
 
 class LogPathsTest {
@@ -54,5 +58,37 @@ class LogPathsTest {
     void scrubLeavesOtherTextAlone() {
         String text = "listed 3 notes\nno notes folder yet: " + DIR + "\n/data/other/file.md\n";
         assertEquals(text, LogPaths.scrub(text, DIR));
+    }
+
+    @Test
+    void scrubEveryFormOfTheFolder() {
+        String other = "/data/data/com.sully_vian.gitkeep/files/notes";
+        String text = DIR + "/a.md\n" + other + "/Secret.md\n";
+        String scrubbed = LogPaths.scrub(text, List.of(DIR, other));
+        assertEquals(LogPaths.hash("a.md") + "\n" + LogPaths.hash("Secret.md") + "\n", scrubbed);
+    }
+
+    @Test
+    void traceHashesPathsInMessages() {
+        IOException error = new NoSuchFileException(DIR + "/work/Doctor appointment.md");
+        String trace = LogPaths.trace(error, List.of(DIR));
+        assertFalse(trace.contains("Doctor"), trace);
+        assertTrue(trace.startsWith("java.nio.file.NoSuchFileException: "
+                + LogPaths.hash("work/Doctor appointment.md")), trace);
+        // the stack stays
+        assertTrue(trace.contains("\tat "), trace);
+    }
+
+    @Test
+    void traceHidesJgitMessages() {
+        Exception jgit = new CheckoutConflictException(List.of("work/Doctor appointment.md"),
+                new org.eclipse.jgit.errors.CheckoutConflictException("work/Doctor appointment.md"));
+        RuntimeException wrapped = new RuntimeException("sync failed", jgit);
+        wrapped.addSuppressed(new org.eclipse.jgit.errors.CheckoutConflictException("Secret plan.md"));
+        String trace = LogPaths.trace(wrapped, List.of(DIR));
+        assertFalse(trace.contains("Doctor"), trace);
+        assertFalse(trace.contains("Secret"), trace);
+        assertTrue(trace.contains("java.lang.RuntimeException: sync failed"), trace);
+        assertTrue(trace.contains("CheckoutConflictException: " + LogPaths.HIDDEN), trace);
     }
 }
