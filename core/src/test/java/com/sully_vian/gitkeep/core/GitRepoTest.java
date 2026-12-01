@@ -275,11 +275,19 @@ class GitRepoTest {
     @Test
     void messages() {
         List<String> none = new ArrayList<>();
+        List<GitRepo.Rename> noRename = new ArrayList<>();
         assertEquals("Edit 2 notes, delete 1\n\nEdit a.md\nEdit b.md\nDelete c.md\n",
-                GitRepo.message(none, Arrays.asList("a.md", "b.md"), Arrays.asList("c.md")));
+                GitRepo.message(none, Arrays.asList("a.md", "b.md"), noRename, Arrays.asList("c.md")));
         assertEquals("Add 2 files\n\nAdd .gitattributes\nAdd a.md\n",
-                GitRepo.message(Arrays.asList(".gitattributes", "a.md"), none, none));
-        assertEquals("Delete x.txt", GitRepo.message(none, none, Arrays.asList("x.txt")));
+                GitRepo.message(Arrays.asList(".gitattributes", "a.md"), none, noRename, none));
+        assertEquals("Delete x.txt", GitRepo.message(none, none, noRename, Arrays.asList("x.txt")));
+        assertEquals("Edit 2 notes, rename 1\n\nEdit Groceries.md\nEdit work/meetings/Standup.md\n"
+                + "Rename todo.txt to work/todo.txt\n",
+                GitRepo.message(none, Arrays.asList("Groceries.md", "work/meetings/Standup.md"),
+                        Arrays.asList(new GitRepo.Rename("todo.txt", "work/todo.txt")), none));
+        assertEquals("Rename 2 files\n\nRename a to .hidden/a\nRename b to c\n",
+                GitRepo.message(none, none, Arrays.asList(new GitRepo.Rename("a", ".hidden/a"),
+                        new GitRepo.Rename("b", "c")), none));
     }
 
     @Test
@@ -310,14 +318,85 @@ class GitRepoTest {
     }
 
     @Test
-    void subfoldersAreNeverStaged() throws Exception {
+    void filesInFoldersAreCommitted() throws Exception {
         try (GitRepo repo = open()) {
-            write("sub/a.md", "a\n");
-            assertNull(repo.commit());
+            write("work/meetings/Standup.md", "a\n");
+            write("b", "b\n");
+            RevCommit add = repo.commit();
+            assertNotNull(add);
+            assertEquals("Add 2 notes\n\nAdd b\nAdd work/meetings/Standup.md\n", add.getFullMessage());
+            assertEquals("a\n", committed(repo, "work/meetings/Standup.md"));
 
+            write("work/meetings/Standup.md", "a2\n");
+            RevCommit edit = repo.commit();
+            assertNotNull(edit);
+            assertEquals("Edit work/meetings/Standup.md", edit.getFullMessage());
+
+            Files.delete(dir.resolve("work/meetings/Standup.md"));
+            RevCommit delete = repo.commit();
+            assertNotNull(delete);
+            assertEquals("Delete work/meetings/Standup.md", delete.getFullMessage());
+            assertTrue(Git.wrap(repo.repository()).status().call().isClean());
+        }
+    }
+
+    @Test
+    void hiddenFilesAreCommittedAsFiles() throws Exception {
+        try (GitRepo repo = open()) {
+            write(".config/app.json", "{}\n");
+            write("a.md", "a\n");
+            RevCommit commit = repo.commit();
+            assertNotNull(commit);
+            assertEquals("Add 2 files\n\nAdd .config/app.json\nAdd a.md\n", commit.getFullMessage());
+        }
+    }
+
+    private static final String LONG_TEXT = "first line\nsecond line\nthird line\nfourth line\n";
+
+    @Test
+    void moveIsARename() throws Exception {
+        try (GitRepo repo = open()) {
+            write("todo.txt", LONG_TEXT);
+            assertNotNull(repo.commit());
+
+            Files.createDirectories(dir.resolve("work"));
+            Files.move(dir.resolve("todo.txt"), dir.resolve("work/todo.txt"));
+            RevCommit commit = repo.commit();
+            assertNotNull(commit);
+            assertEquals("Rename todo.txt to work/todo.txt", commit.getFullMessage());
+            assertFalse(isCommitted(repo, "todo.txt"));
+            assertEquals(LONG_TEXT, committed(repo, "work/todo.txt"));
+        }
+    }
+
+    @Test
+    void renameWithAnEditIsARename() throws Exception {
+        try (GitRepo repo = open()) {
+            write("a.md", LONG_TEXT);
             write("b.md", "b\n");
             assertNotNull(repo.commit());
-            assertFalse(isCommitted(repo, "sub/a.md"));
+
+            Files.delete(dir.resolve("a.md"));
+            write("Shopping.md", LONG_TEXT + "fifth line\n");
+            write("b.md", "b2\n");
+            RevCommit commit = repo.commit();
+            assertNotNull(commit);
+            assertEquals("Edit 1 note, rename 1\n\nEdit b.md\nRename a.md to Shopping.md\n",
+                    commit.getFullMessage());
+        }
+    }
+
+    @Test
+    void differentContentIsADeleteAndAnAdd() throws Exception {
+        try (GitRepo repo = open()) {
+            write("a.md", LONG_TEXT);
+            assertNotNull(repo.commit());
+
+            Files.delete(dir.resolve("a.md"));
+            write("b.md", "something else entirely\n");
+            RevCommit commit = repo.commit();
+            assertNotNull(commit);
+            assertEquals("Add 1 note, delete 1\n\nAdd b.md\nDelete a.md\n", commit.getFullMessage());
         }
     }
 
