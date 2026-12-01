@@ -58,14 +58,15 @@ public final class NoteStore {
     }
 
     /**
-     * Reads every note of the folder, at any depth, sorted by path. A file that
-     * can't be read (I/O error) is left out rather than failing the whole list.
-     * Symbolic links aren't followed, nor taken for notes. A missing folder has
-     * no notes.
+     * The paths of every note of the folder, at any depth, sorted. Nothing is
+     * read: a folder may hold large files (photos, PDFs), and the list shows
+     * none of their content; {@link #read} reads one note. A subfolder that
+     * can't be read is left out rather than failing the whole list. Symbolic
+     * links aren't followed, nor taken for notes. A missing folder has no notes.
      *
-     * @throws IOException when the folder itself can't be listed
+     * @throws IOException when the notes folder itself can't be listed
      */
-    public List<Note> list() throws IOException {
+    public List<String> list() throws IOException {
         if (!Files.isDirectory(dir)) {
             LOG.info("no notes folder yet: " + dir);
             return new ArrayList<>();
@@ -74,24 +75,15 @@ public final class NoteStore {
         Files.walkFileTree(dir, finder);
         List<String> paths = finder.paths;
         Collections.sort(paths);
-
-        List<Note> notes = new ArrayList<>();
-        for (String path : paths) {
-            try {
-                notes.add(read(path));
-            } catch (IOException e) {
-                // left out: one bad file must not hide the other notes
-                LOG.log(Level.WARNING, "skipped an unreadable note", e);
-            }
-        }
-        LOG.info("listed " + notes.size() + " notes (" + (paths.size() - notes.size()) + " skipped)");
-        return notes;
+        LOG.info("listed " + paths.size() + " notes");
+        return paths;
     }
 
     /**
      * Collects the paths of the notes while walking the folder. An entry or a
-     * folder that can't be read is skipped and logged: one bad folder must not
-     * hide the other notes.
+     * subfolder that can't be read is skipped and logged: one bad folder must
+     * not hide the other notes. The notes folder itself failing is an error:
+     * an empty list would look like no notes at all.
      */
     final class NoteFinder extends SimpleFileVisitor<Path> {
 
@@ -113,7 +105,10 @@ public final class NoteStore {
 
         /** A file or folder that can't be opened at all. */
         @Override
-        public FileVisitResult visitFileFailed(Path file, IOException e) {
+        public FileVisitResult visitFileFailed(Path file, IOException e) throws IOException {
+            if (file.equals(dir)) {
+                throw e;
+            }
             LOG.log(Level.WARNING, "skipped an unreadable entry", e);
             return FileVisitResult.CONTINUE;
         }
@@ -123,7 +118,10 @@ public final class NoteStore {
          * so far are kept. The default would rethrow, failing the whole list.
          */
         @Override
-        public FileVisitResult postVisitDirectory(Path folder, @Nullable IOException e) {
+        public FileVisitResult postVisitDirectory(Path folder, @Nullable IOException e) throws IOException {
+            if (e != null && folder.equals(dir)) {
+                throw e;
+            }
             if (e != null) {
                 LOG.log(Level.WARNING, "skipped the rest of an unreadable folder", e);
             }
@@ -213,19 +211,36 @@ public final class NoteStore {
      *
      * @throws IllegalArgumentException when the path isn't one of a note of this
      *                                  folder
-     * @throws IOException              when the file can't be deleted
+     * @throws IOException              when the file can't be deleted; once it
+     *                                  is, a folder that can't be removed is
+     *                                  only logged
      */
     public void delete(String path) throws IOException {
         Path file = resolve(path);
         if (Files.deleteIfExists(file)) {
             LOG.info("deleted a note");
-            removeEmptyFolders(file.getParent());
+            tidyFolders(file.getParent(), dir);
         }
     }
 
-    /** Removes the folder and its parents, up to the notes folder, while empty. */
-    private void removeEmptyFolders(@Nullable Path folder) throws IOException {
-        for (Path f = folder; f != null && !f.equals(dir) && f.startsWith(dir); f = f.getParent()) {
+    /**
+     * After a move or a delete that succeeded: removes the folders left empty,
+     * and only logs a failure, since the note did move.
+     */
+    private void tidyFolders(@Nullable Path folder, Path upTo) {
+        try {
+            removeEmptyFolders(folder, upTo);
+        } catch (IOException e) {
+            LOG.log(Level.WARNING, "empty folder not removed", e);
+        }
+    }
+
+    /**
+     * Removes the folder and its parents while empty, up to {@code upTo}
+     * included, never the notes folder.
+     */
+    private void removeEmptyFolders(@Nullable Path folder, Path upTo) throws IOException {
+        for (Path f = folder; f != null && !f.equals(dir) && f.startsWith(upTo); f = f.getParent()) {
             try (DirectoryStream<Path> entries = Files.newDirectoryStream(f)) {
                 if (entries.iterator().hasNext()) {
                     return;
@@ -314,7 +329,9 @@ public final class NoteStore {
      *                                    folder
      * @throws FileAlreadyExistsException when {@code to} is taken
      * @throws IOException                when the file can't be moved; it's then
-     *                                    where it was
+     *                                    where it was, and the folders made for
+     *                                    it are removed. Once it moved, a folder
+     *                                    that can't be removed is only logged
      */
     public void move(String from, String to) throws IOException {
         Path source = resolve(from);
@@ -327,17 +344,30 @@ public final class NoteStore {
         if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
             throw new FileAlreadyExistsException("note path taken");
         }
-        Files.createDirectories(Objects.requireNonNull(target.getParent()));
+        Path targetFolder = Objects.requireNonNull(target.getParent());
+        // the highest folder this move creates, to remove only those on failure
+        Path created = null;
+        for (Path f = targetFolder; !f.equals(dir) && !Files.exists(f, LinkOption.NOFOLLOW_LINKS);
+                f = Objects.requireNonNull(f.getParent())) {
+            created = f;
+        }
+        Files.createDirectories(targetFolder);
         try {
             // without REPLACE_EXISTING: fails rather than replace a file that
             // appeared since the check
             Files.move(source, target);
         } catch (IOException e) {
-            removeEmptyFolders(target.getParent());
+            if (created != null) {
+                try {
+                    removeEmptyFolders(targetFolder, created);
+                } catch (IOException cleanup) {
+                    e.addSuppressed(cleanup);
+                }
+            }
             throw e;
         }
         LOG.info("moved a note");
-        removeEmptyFolders(source.getParent());
+        tidyFolders(source.getParent(), dir);
     }
 
     /**

@@ -47,12 +47,15 @@ public class NoteActivity extends AppCompatActivity {
     public static final String EXTRA_PATH = "com.sully_vian.gitkeep.extra.PATH";
 
     /**
-     * Saved state across a rotation: the note's file name, so that a new note
-     * stays the same note instead of starting another one, and whether it isn't
-     * written yet.
+     * Saved state across a rotation or the app being killed in the background:
+     * the note's path, so that a new note stays the same note instead of
+     * starting another one, whether it isn't written yet, and the name typed.
+     * A rename started when leaving may end after the state is saved: the note
+     * is then found under the name typed.
      */
     private static final String STATE_PATH = "path";
     private static final String STATE_NEW = "new";
+    private static final String STATE_NAME = "name";
 
     private static final Logger LOG = Logger.getLogger(NoteActivity.class.getName());
 
@@ -101,9 +104,11 @@ public class NoteActivity extends AppCompatActivity {
         store = Notes.store(this);
         String path = getIntent().getStringExtra(EXTRA_PATH);
         boolean notWrittenYet = false;
+        String typedName = null;
         if (savedInstanceState != null && savedInstanceState.getString(STATE_PATH) != null) {
             path = savedInstanceState.getString(STATE_PATH);
             notWrittenYet = savedInstanceState.getBoolean(STATE_NEW);
+            typedName = savedInstanceState.getString(STATE_NAME);
         }
         if (path == null) {
             Notes.IO.execute(this::startNewNote);
@@ -113,7 +118,8 @@ public class NoteActivity extends AppCompatActivity {
             String notePath = path;
             boolean mayBeMissing = notWrittenYet;
             boolean fillFields = savedInstanceState == null;
-            Notes.IO.execute(() -> loadNote(notePath, mayBeMissing, fillFields));
+            String renamedTo = typedName;
+            Notes.IO.execute(() -> loadNote(notePath, mayBeMissing, fillFields, renamedTo));
         }
 
         TextWatcher saveWhenIdle = new TextWatcher() {
@@ -158,7 +164,7 @@ public class NoteActivity extends AppCompatActivity {
         // before the list's reload, which is queued in its onResume, before this
         // onStop
         if (isFinishing()) {
-            renameWhenLeaving();
+            renameWhenLeaving(true);
             commitWhenLeaving();
         }
     }
@@ -173,7 +179,7 @@ public class NoteActivity extends AppCompatActivity {
     protected void onStop() {
         super.onStop();
         if (!isFinishing() && !isChangingConfigurations()) {
-            renameWhenLeaving();
+            renameWhenLeaving(false);
             commitWhenLeaving();
         }
     }
@@ -197,6 +203,7 @@ public class NoteActivity extends AppCompatActivity {
         }
         state.putString(STATE_PATH, saved.path());
         state.putBoolean(STATE_NEW, !onDisk);
+        state.putString(STATE_NAME, name.getText().toString());
     }
 
     /**
@@ -234,8 +241,11 @@ public class NoteActivity extends AppCompatActivity {
      * @param mayBeMissing for a new note that may not be written yet: when its
      *                     file doesn't exist, start from an empty note instead of
      *                     failing
+     * @param renamedTo    the name typed before the state was saved, if any:
+     *                     where to look when the file isn't at its path, moved
+     *                     by a rename that ended after the state was saved
      */
-    private void loadNote(String path, boolean mayBeMissing, boolean fillFields) {
+    private void loadNote(String path, boolean mayBeMissing, boolean fillFields, @Nullable String renamedTo) {
         try {
             Note note;
             boolean exists = true;
@@ -243,13 +253,19 @@ public class NoteActivity extends AppCompatActivity {
                 note = store.read(path);
                 LOG.info("opened " + LogPaths.hash(path));
             } catch (NoSuchFileException e) {
-                if (!mayBeMissing) {
+                Note renamed = readRenamed(path, renamedTo);
+                if (renamed != null) {
+                    note = renamed;
+                    path = note.path();
+                    LOG.info("opened " + LogPaths.hash(path) + ", renamed while away");
+                } else if (mayBeMissing) {
+                    note = new Note(path);
+                    exists = false;
+                } else {
                     throw e;
                 }
-                note = new Note(path);
-                exists = false;
             }
-            ioPath = path;
+            ioPath = note.path();
             ioWritten = exists;
             Note loaded = note;
             boolean loadedOnDisk = exists;
@@ -274,6 +290,21 @@ public class NoteActivity extends AppCompatActivity {
                 Toast.makeText(this, R.string.note_not_read, Toast.LENGTH_LONG).show();
                 finish();
             });
+        }
+    }
+
+    /**
+     * The note under the name typed in the same folder, or null when there's
+     * none, or the name isn't one. Runs on the I/O thread.
+     */
+    private @Nullable Note readRenamed(String path, @Nullable String renamedTo) throws IOException {
+        if (renamedTo == null || renamedTo.equals(Note.name(path))) {
+            return null;
+        }
+        try {
+            return store.read(Note.path(Note.tag(path), renamedTo));
+        } catch (NoSuchFileException | IllegalArgumentException e) {
+            return null;
         }
     }
 
@@ -374,10 +405,15 @@ public class NoteActivity extends AppCompatActivity {
      * message is already shown:
      * <ul>
      * <li>refused: the note keeps its name;
-     * <li>a new note never written (left empty): it isn't created, named or not.
+     * <li>a new note never written (left empty), when the editor closes: it
+     * isn't created, named or not. Left for another app, it's still being
+     * written: nothing is said, and the name waits.
      * </ul>
+     *
+     * @param closing whether the editor closes, rather than another app coming
+     *                in front
      */
-    private void renameWhenLeaving() {
+    private void renameWhenLeaving(boolean closing) {
         if (saved == null) {
             return;
         }
@@ -394,6 +430,9 @@ public class NoteActivity extends AppCompatActivity {
                 return;
             }
             if (!ioWritten) {
+                if (!closing) {
+                    return;
+                }
                 if (ioWriteFailed) {
                     LOG.info("rename skipped: the note was never saved");
                 } else {

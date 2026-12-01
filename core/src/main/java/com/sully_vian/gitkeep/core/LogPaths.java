@@ -64,10 +64,13 @@ public final class LogPaths {
      * ("/data/…/files/notes/work/a.md -> /data/…/files/notes/b.md").
      *
      * <p>
-     * A path ends at the end of the line or at " -> ", as in Java's file
-     * exceptions. Anything after it on the line, such as a reason after ": ",
-     * may be taken as part of the path and hashed with it: a wrong hash, never
-     * a title in the log.
+     * A path ends at a line break (LF or CR), or at " -> " followed by another
+     * path in the notes folder, as in Java's file exceptions: a name holding
+     * " -> " stays whole. Anything after it on the line, such as a reason after
+     * ": ", may be taken as part of the path and hashed with it: a wrong hash,
+     * never part of a name in the log. The one exception: a name with a line
+     * break in it (possible for a file made on a computer) is hashed only up to
+     * the break, and the rest of the name is logged.
      *
      * @param notesDir the notes folder, as the text writes it, without a final "/"
      */
@@ -80,11 +83,28 @@ public final class LogPaths {
      * on Android, "/data/user/0/…" and "/data/data/…" are the same folder.
      */
     public static String scrub(String text, List<String> notesDirs) {
-        String scrubbed = text;
-        for (String notesDir : notesDirs) {
-            scrubbed = scrubOne(scrubbed, notesDir);
+        if (notesDirs.isEmpty()) {
+            return text;
         }
-        return scrubbed;
+        StringBuilder folders = new StringBuilder();
+        for (String notesDir : notesDirs) {
+            if (folders.length() > 0) {
+                folders.append('|');
+            }
+            folders.append(Pattern.quote(notesDir + "/"));
+        }
+        // a folder's path, then the note's path, up to a line break, the end, or
+        // " -> " before another folder's path
+        Pattern path = Pattern.compile("(?:" + folders + ")(.*?)(?=[\\r\\n]|\\z| -> (?:" + folders + "))",
+                Pattern.DOTALL);
+        Matcher matcher = path.matcher(text);
+        StringBuffer scrubbed = new StringBuffer();
+        while (matcher.find()) {
+            String found = matcher.group(1);
+            matcher.appendReplacement(scrubbed, Matcher.quoteReplacement(hash(found == null ? "" : found)));
+        }
+        matcher.appendTail(scrubbed);
+        return scrubbed.toString();
     }
 
     /**
@@ -134,17 +154,5 @@ public final class LogPaths {
             Collections.addAll(todo, next.getSuppressed());
         }
         return messages;
-    }
-
-    private static String scrubOne(String text, String notesDir) {
-        Pattern path = Pattern.compile(Pattern.quote(notesDir + "/") + "(.*?)(?= -> |\r?$)", Pattern.MULTILINE);
-        Matcher matcher = path.matcher(text);
-        StringBuffer scrubbed = new StringBuffer();
-        while (matcher.find()) {
-            String found = matcher.group(1);
-            matcher.appendReplacement(scrubbed, Matcher.quoteReplacement(hash(found == null ? "" : found)));
-        }
-        matcher.appendTail(scrubbed);
-        return scrubbed.toString();
     }
 }

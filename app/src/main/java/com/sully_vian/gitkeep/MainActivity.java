@@ -46,8 +46,8 @@ public class MainActivity extends AppCompatActivity {
 
     private final NoteAdapter adapter = new NoteAdapter(this::openNote, this::deleteWithUndo);
 
-    /** The notes as last read, sorted. Only used on the main thread. */
-    private List<Note> notes = new ArrayList<>();
+    /** The paths of the notes as last listed, sorted. Only used on the main thread. */
+    private List<String> notes = new ArrayList<>();
 
     /** When each note was last committed, by path, as last read. Only used on the main thread. */
     private Map<String, Instant> lastEdits = new HashMap<>();
@@ -56,7 +56,7 @@ public class MainActivity extends AppCompatActivity {
     private boolean syncing;
 
     /** Swiped away, but still on disk: "Undo" is showing. Null when there's none. */
-    private @Nullable Note pendingDelete;
+    private @Nullable String pendingDelete;
     private @Nullable Snackbar undoMessage;
 
     @Override
@@ -66,7 +66,7 @@ public class MainActivity extends AppCompatActivity {
 
         RecyclerView list = findViewById(R.id.notes);
         list.setAdapter(adapter);
-        new ItemTouchHelper(new SwipeToDelete(this, position -> deleteWithUndo(adapter.noteAt(position))))
+        new ItemTouchHelper(new SwipeToDelete(this, position -> deleteWithUndo(adapter.pathAt(position))))
                 .attachToRecyclerView(list);
         // a note added at the top (a new note), or moved there (just edited),
         // would otherwise stay above the visible rows: RecyclerView keeps showing
@@ -135,7 +135,7 @@ public class MainActivity extends AppCompatActivity {
     /** Runs on the I/O thread; the list is updated on the main thread. */
     private void loadNotes(NoteStore store) {
         try {
-            List<Note> loaded = store.list();
+            List<String> loaded = store.list();
             Map<String, Instant> edits = lastEdits();
             loaded.sort(Note.newestEditFirst(edits));
             runOnUiThread(() -> {
@@ -164,18 +164,18 @@ public class MainActivity extends AppCompatActivity {
 
     /** Shows every note except the one waiting to be deleted. */
     private void showNotes() {
-        String hidden = pendingDelete == null ? null : pendingDelete.path();
+        String hidden = pendingDelete;
         List<NoteRow> shown = new ArrayList<>();
-        for (Note note : notes) {
-            if (!note.path().equals(hidden)) {
-                shown.add(new NoteRow(note, lastEdits.get(note.path())));
+        for (String path : notes) {
+            if (!path.equals(hidden)) {
+                shown.add(new NoteRow(path, lastEdits.get(path)));
             }
         }
         adapter.submitList(shown);
     }
 
     /** Takes the note off the list and offers to undo. Nothing is deleted yet. */
-    private void deleteWithUndo(Note note) {
+    private void deleteWithUndo(String note) {
         // only the last delete can be undone
         commitDelete();
         pendingDelete = note;
@@ -185,8 +185,8 @@ public class MainActivity extends AppCompatActivity {
                 .setAnchorView(R.id.new_note)
                 .setAction(R.string.undo, v -> {
                     // too late if a newer delete is replacing this message
-                    if (pendingDelete == note) {
-                        LOG.info("delete undone: " + LogPaths.hash(note.path()));
+                    if (note.equals(pendingDelete)) {
+                        LOG.info("delete undone: " + LogPaths.hash(note));
                         pendingDelete = null;
                         showNotes();
                     }
@@ -195,7 +195,7 @@ public class MainActivity extends AppCompatActivity {
                     @Override
                     public void onDismissed(Snackbar message, int event) {
                         // not after "Undo", nor for a message replaced by a newer delete's
-                        if (pendingDelete == note) {
+                        if (note.equals(pendingDelete)) {
                             commitDelete();
                         }
                     }
@@ -208,9 +208,9 @@ public class MainActivity extends AppCompatActivity {
         if (pendingDelete == null) {
             return;
         }
-        String path = pendingDelete.path();
+        String path = pendingDelete;
         pendingDelete = null;
-        notes.removeIf(note -> note.path().equals(path));
+        notes.removeIf(path::equals);
         if (undoMessage != null) {
             undoMessage.dismiss();
         }
@@ -283,9 +283,9 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void openNote(Note note) {
+    private void openNote(String path) {
         Intent intent = new Intent(this, NoteActivity.class);
-        intent.putExtra(NoteActivity.EXTRA_PATH, note.path());
+        intent.putExtra(NoteActivity.EXTRA_PATH, path);
         startActivity(intent);
     }
 }

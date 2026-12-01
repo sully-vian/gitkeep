@@ -21,7 +21,7 @@ Two devices can still create the same path before they sync; their merge joins t
 
 The list shows each note's name, tag and last edit, last edited first, with notes never committed on top. The editor shows the name, checked while typed, and the whole file; the note is renamed when the editor is left, unless the name is refused: it then keeps its name, and a message says so. A new note left empty isn't created, even with a name typed; a message says so too.
 
-In the app, a note is a `Note(path, content, readOnly)`, with `name()` and `tag()` taken from the path. `NoteStore` lists, reads, writes, moves and deletes notes; a write goes through a temp file renamed over the note, so a crash never leaves half a note.
+In the app, a note is a `Note(path, content, readOnly)`, with `name()` and `tag()` taken from the path. `NoteStore` lists, reads, writes, moves and deletes notes. Listing reads no file, since a repository may hold large photos or PDFs: a note's content is read when it's opened. A write goes through a temp file renamed over the note, so a crash never leaves half a note.
 
 ## Git library
 

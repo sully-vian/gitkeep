@@ -47,12 +47,9 @@ class NoteTest {
     private static final Instant T = Instant.parse("2026-11-20T10:00:00Z");
 
     private static List<String> sorted(Map<String, Instant> edits, String... paths) {
-        List<Note> notes = new ArrayList<>();
-        for (String path : paths) {
-            notes.add(new Note(path));
-        }
-        notes.sort(Note.newestEditFirst(edits));
-        return notes.stream().map(Note::path).toList();
+        List<String> sorted = new ArrayList<>(List.of(paths));
+        sorted.sort(Note.newestEditFirst(edits));
+        return sorted;
     }
 
     @Test

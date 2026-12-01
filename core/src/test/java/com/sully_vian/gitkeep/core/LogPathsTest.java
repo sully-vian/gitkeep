@@ -91,4 +91,23 @@ class LogPathsTest {
         assertTrue(trace.contains("java.lang.RuntimeException: sync failed"), trace);
         assertTrue(trace.contains("CheckoutConflictException: " + LogPaths.HIDDEN), trace);
     }
+
+    @Test
+    void arrowInANameStaysInTheHash() {
+        String text = "NoSuchFileException: " + DIR + "/Move A -> B.md\n";
+        assertEquals("NoSuchFileException: " + LogPaths.hash("Move A -> B.md") + "\n", LogPaths.scrub(text, DIR));
+    }
+
+    @Test
+    void arrowBetweenTwoPathsSplitsThem() {
+        String text = DIR + "/Move A -> B.md -> " + DIR + "/x -> y.md";
+        assertEquals(LogPaths.hash("Move A -> B.md") + " -> " + LogPaths.hash("x -> y.md"),
+                LogPaths.scrub(text, DIR));
+    }
+
+    @Test
+    void carriageReturnEndsAPath() {
+        String text = DIR + "/a.md\rnext";
+        assertEquals(LogPaths.hash("a.md") + "\rnext", LogPaths.scrub(text, DIR));
+    }
 }

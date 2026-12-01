@@ -21,20 +21,20 @@ import java.util.function.Consumer;
  */
 final class NoteAdapter extends ListAdapter<NoteRow, NoteAdapter.Row> {
 
-    private final Consumer<Note> onClick;
-    private final Consumer<Note> onDelete;
+    private final Consumer<String> onClick;
+    private final Consumer<String> onDelete;
 
     /**
-     * @param onClick  called with the tapped note
-     * @param onDelete called with the note to delete, when chosen from a screen
+     * @param onClick  called with the tapped note's path
+     * @param onDelete called with the path of the note to delete, when chosen from a screen
      *                 reader's actions (swiping is hard to do with one)
      */
-    NoteAdapter(Consumer<Note> onClick, Consumer<Note> onDelete) {
+    NoteAdapter(Consumer<String> onClick, Consumer<String> onDelete) {
         super(new DiffUtil.ItemCallback<NoteRow>() {
             @Override
             public boolean areItemsTheSame(@NonNull NoteRow a, @NonNull NoteRow b) {
                 // the path is the note's identity
-                return a.note().path().equals(b.note().path());
+                return a.path().equals(b.path());
             }
 
             @Override
@@ -61,23 +61,23 @@ final class NoteAdapter extends ListAdapter<NoteRow, NoteAdapter.Row> {
     }
 
     /** Calls the action with the note the row shows now: rows are reused for other notes. */
-    private void withNote(Row row, Consumer<Note> action) {
+    private void withNote(Row row, Consumer<String> action) {
         int position = row.getBindingAdapterPosition();
         if (position != RecyclerView.NO_POSITION) {
-            action.accept(getItem(position).note());
+            action.accept(getItem(position).path());
         }
     }
 
-    Note noteAt(int position) {
-        return getItem(position).note();
+    String pathAt(int position) {
+        return getItem(position).path();
     }
 
     @Override
     public void onBindViewHolder(@NonNull Row row, int position) {
         NoteRow item = getItem(position);
-        Note note = item.note();
-        row.name.setText(note.name());
-        String tag = note.tag();
+        String path = item.path();
+        row.name.setText(Note.name(path));
+        String tag = Note.tag(path);
         Instant edited = item.edited();
         // "5 minutes ago", "Yesterday", "12 Nov"
         CharSequence when = edited == null ? null

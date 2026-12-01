@@ -13,6 +13,7 @@ import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -36,10 +37,6 @@ class NoteStoreTest {
         Files.writeString(file, text, StandardCharsets.UTF_8);
     }
 
-    private static List<String> paths(List<Note> notes) {
-        return notes.stream().map(Note::path).toList();
-    }
-
     // --- list
 
     @Test
@@ -61,10 +58,11 @@ class NoteStoreTest {
             Files.copy(FIXTURES.resolve(path), copy);
         }
 
-        List<Note> notes = new NoteStore(dir).list();
-        assertEquals(paths, paths(notes));
+        NoteStore store = new NoteStore(dir);
+        assertEquals(paths, store.list());
         List<String> readOnly = new ArrayList<>();
-        for (Note note : notes) {
+        for (String path : paths) {
+            Note note = store.read(path);
             if (note.readOnly()) {
                 readOnly.add(note.path());
             } else {
@@ -89,6 +87,32 @@ class NoteStoreTest {
     }
 
     @Test
+    void notesFolderFailingIsAnError() {
+        NoteStore store = new NoteStore(dir);
+        NoteStore.NoteFinder finder = store.new NoteFinder();
+        // an empty list would look like no notes at all
+        assertThrows(IOException.class, () -> finder.visitFileFailed(dir, new IOException("not readable")));
+        assertThrows(IOException.class, () -> finder.postVisitDirectory(dir, new IOException("entries failed")));
+    }
+
+    @Test
+    void unreadableNotesFolderIsAnError() throws IOException {
+        Files.createDirectory(dir.resolve("notes"), PosixFilePermissions.asFileAttribute(
+                PosixFilePermissions.fromString("-wx------")));
+        assertThrows(IOException.class, () -> new NoteStore(dir.resolve("notes")).list());
+    }
+
+    @Test
+    void listReadsNothing() throws IOException {
+        // a file that can't be read is still listed: only opening it fails
+        file("secret.md", "x");
+        Files.setPosixFilePermissions(dir.resolve("secret.md"), PosixFilePermissions.fromString("-w-------"));
+        NoteStore store = new NoteStore(dir);
+        assertEquals(List.of("secret.md"), store.list());
+        assertThrows(IOException.class, () -> store.read("secret.md"));
+    }
+
+    @Test
     void everyFileAtAnyDepthIsANote() throws IOException {
         file("b.md", "");
         file("todo.txt", "");
@@ -97,7 +121,7 @@ class NoteStoreTest {
         file("work/meetings/Standup.md", "");
         file("home/Standup.md", "");
         assertEquals(List.of("Ideas", "b.md", "home/Standup.md", "todo.txt", "work/Standup.md",
-                "work/meetings/Standup.md"), paths(new NoteStore(dir).list()));
+                "work/meetings/Standup.md"), new NoteStore(dir).list());
     }
 
     @Test
@@ -108,7 +132,7 @@ class NoteStoreTest {
         file("work/.a.tmp", "");
         file("work/.hidden/inside.md", "");
         Files.createDirectory(dir.resolve("empty"));
-        assertEquals(List.of("note"), paths(new NoteStore(dir).list()));
+        assertEquals(List.of("note"), new NoteStore(dir).list());
     }
 
     @Test
@@ -117,17 +141,17 @@ class NoteStoreTest {
         file("folder/inside", "x");
         Files.createSymbolicLink(dir.resolve("link"), dir.resolve("real"));
         Files.createSymbolicLink(dir.resolve("linked-folder"), dir.resolve("folder"));
-        assertEquals(List.of("folder/inside", "real"), paths(new NoteStore(dir).list()));
+        assertEquals(List.of("folder/inside", "real"), new NoteStore(dir).list());
     }
 
     @Test
-    void invalidUtf8IsListedReadOnly() throws IOException {
+    void invalidUtf8IsReadReadOnly() throws IOException {
         file("a", "fine");
         Files.write(dir.resolve("photo.jpg"), new byte[] { 'x', (byte) 0xFF, (byte) 0xC3 });
-        List<Note> notes = new NoteStore(dir).list();
-        assertEquals(List.of("a", "photo.jpg"), paths(notes));
-        assertFalse(notes.get(0).readOnly());
-        assertTrue(notes.get(1).readOnly());
+        NoteStore store = new NoteStore(dir);
+        assertEquals(List.of("a", "photo.jpg"), store.list());
+        assertFalse(store.read("a").readOnly());
+        assertTrue(store.read("photo.jpg").readOnly());
     }
 
     @Test
@@ -358,6 +382,39 @@ class NoteStoreTest {
         NoteStore store = new NoteStore(dir);
         assertThrows(IOException.class, () -> store.move("missing.md", "work/b.md"));
         assertEquals(List.of("a.md"), allFiles());
+    }
+
+    @Test
+    void failedMoveKeepsFoldersThatExisted() throws IOException {
+        file("a.md", "a");
+        // an empty folder made elsewhere, e.g. on a computer
+        Files.createDirectories(dir.resolve("archive/2026"));
+        NoteStore store = new NoteStore(dir);
+        assertThrows(IOException.class, () -> store.move("missing.md", "archive/2026/new/b.md"));
+        assertEquals(List.of("a.md", "archive", "archive/2026"), allFiles());
+    }
+
+    /**
+     * The folder left empty can't be removed (its parent is read-only), but the
+     * note did move: no error, or the caller would think it's still there.
+     */
+    @Test
+    void moveAndDeleteSucceedWhenTheOldFolderStays() throws IOException {
+        file("p/a/x.md", "x");
+        file("p/c/z.md", "z");
+        Files.createDirectories(dir.resolve("p/b"));
+        Path parent = dir.resolve("p");
+        Files.setPosixFilePermissions(parent, PosixFilePermissions.fromString("r-x------"));
+        try {
+            NoteStore store = new NoteStore(dir);
+            store.move("p/a/x.md", "p/b/y.md");
+            assertEquals("x", store.read("p/b/y.md").content());
+            store.delete("p/c/z.md");
+            assertFalse(Files.exists(dir.resolve("p/c/z.md")));
+        } finally {
+            Files.setPosixFilePermissions(parent, PosixFilePermissions.fromString("rwx------"));
+        }
+        assertTrue(Files.isDirectory(dir.resolve("p/a")));
     }
 
     @ParameterizedTest

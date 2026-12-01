@@ -22,25 +22,25 @@ import java.util.Objects;
 public record Note(String path, String content, boolean readOnly) {
 
     /**
-     * The list's order: notes never committed first (just written: the app
-     * commits when the editor is left), by path, then the others, last edited
-     * first, by path when edited at the same time.
+     * The list's order, by path: notes never committed first (just written: the
+     * app commits when the editor is left), by path, then the others, last
+     * edited first, by path when edited at the same time.
      *
      * @param lastEdits when each note was last edited, by path, as from
      *                  {@link GitRepo#lastEdits}; a note missing from it was never
      *                  committed
      */
-    public static Comparator<Note> newestEditFirst(Map<String, Instant> lastEdits) {
+    public static Comparator<String> newestEditFirst(Map<String, Instant> lastEdits) {
         return (a, b) -> {
-            Instant aEdit = lastEdits.get(a.path);
-            Instant bEdit = lastEdits.get(b.path);
+            Instant aEdit = lastEdits.get(a);
+            Instant bEdit = lastEdits.get(b);
             if ((aEdit == null) != (bEdit == null)) {
                 return aEdit == null ? -1 : 1;
             }
             if (aEdit != null && bEdit != null && !aEdit.equals(bEdit)) {
                 return bEdit.compareTo(aEdit);
             }
-            return a.path.compareTo(b.path);
+            return a.compareTo(b);
         };
     }
 
@@ -67,11 +67,21 @@ public record Note(String path, String content, boolean readOnly) {
 
     /** The file name, extension included: "Standup.md" for "work/meetings/Standup.md". */
     public String name() {
-        return path.substring(path.lastIndexOf('/') + 1);
+        return name(path);
     }
 
     /** The folder: "work/meetings" for "work/meetings/Standup.md"; "" at the root. */
     public String tag() {
+        return tag(path);
+    }
+
+    /** {@link #name()} of a path. */
+    public static String name(String path) {
+        return path.substring(path.lastIndexOf('/') + 1);
+    }
+
+    /** {@link #tag()} of a path. */
+    public static String tag(String path) {
         int slash = path.lastIndexOf('/');
         return slash == -1 ? "" : path.substring(0, slash);
     }
