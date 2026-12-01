@@ -68,12 +68,20 @@ public class MainActivity extends AppCompatActivity {
         list.setAdapter(adapter);
         new ItemTouchHelper(new SwipeToDelete(this, position -> deleteWithUndo(adapter.noteAt(position))))
                 .attachToRecyclerView(list);
-        // a note added at the top (a new note) would otherwise stay above the
-        // visible rows: RecyclerView keeps showing the rows that were there
+        // a note added at the top (a new note), or moved there (just edited),
+        // would otherwise stay above the visible rows: RecyclerView keeps showing
+        // the rows that were there
         adapter.registerAdapterDataObserver(new RecyclerView.AdapterDataObserver() {
             @Override
             public void onItemRangeInserted(int positionStart, int itemCount) {
                 if (positionStart == 0) {
+                    list.scrollToPosition(0);
+                }
+            }
+
+            @Override
+            public void onItemRangeMoved(int fromPosition, int toPosition, int itemCount) {
+                if (toPosition == 0) {
                     list.scrollToPosition(0);
                 }
             }
