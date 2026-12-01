@@ -28,7 +28,8 @@ configurations.named('annotationProcessor') {
 }
 
 /**
- * Copies the top-level fixtures/ notes into a generated folder, as assets/fixtures/
+ * Copies the top-level fixtures/ notes, every file in every folder, into a
+ * generated folder, as assets/fixtures/
  * of the APK. Registered for debug builds only (below), so release builds never
  * contain them.
  */
@@ -39,14 +40,29 @@ abstract class FixtureAssets extends DefaultTask {
     @OutputDirectory
     abstract DirectoryProperty getOutputDir()
 
-    @Inject
-    abstract FileSystemOperations getFiles()
-
+    /**
+     * With java.nio rather than Gradle's copy: Gradle's native file calls fail on
+     * names with characters outside the BMP ("Could not get file mode"), and a
+     * fixture has an emoji in its name.
+     */
     @TaskAction
     void copy() {
-        files.sync {
-            from(fixtures) { include '*.md' }
-            into(outputDir.dir('fixtures'))
+        java.nio.file.Path from = fixtures.get().asFile.toPath()
+        java.nio.file.Path to = outputDir.get().dir('fixtures').asFile.toPath()
+        if (java.nio.file.Files.exists(to)) {
+            java.nio.file.Files.walk(to).withCloseable { paths ->
+                paths.sorted(Comparator.reverseOrder()).forEach { java.nio.file.Files.delete(it) }
+            }
+        }
+        java.nio.file.Files.walk(from).withCloseable { paths ->
+            paths.forEach { source ->
+                java.nio.file.Path target = to.resolve(from.relativize(source).toString())
+                if (java.nio.file.Files.isDirectory(source)) {
+                    java.nio.file.Files.createDirectories(target)
+                } else {
+                    java.nio.file.Files.copy(source, target)
+                }
+            }
         }
     }
 }

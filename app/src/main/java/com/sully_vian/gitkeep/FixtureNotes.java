@@ -8,8 +8,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
- * Sample notes for development: debug builds bundle the repository's fixtures as
- * assets/fixtures/, release builds bundle nothing (see app/build.gradle).
+ * Sample notes for development: debug builds bundle the repository's fixtures,
+ * with their folders, as assets/fixtures/; release builds bundle nothing (see
+ * app/build.gradle).
  */
 final class FixtureNotes {
 
@@ -37,15 +38,34 @@ final class FixtureNotes {
         if (names == null || names.length == 0 || !store.list().isEmpty()) {
             return 0;
         }
-        Files.createDirectories(notesDir);
+        return copy(assets, ASSETS_DIR, notesDir);
+    }
+
+    /**
+     * Copies an assets folder into a folder, with its subfolders. Assets can't
+     * tell an empty folder from a file: a name listing nothing is a file (the
+     * fixtures have no empty folder).
+     */
+    private static int copy(AssetManager assets, String from, Path to) throws IOException {
+        String[] names = assets.list(from);
+        if (names == null) {
+            return 0;
+        }
+        Files.createDirectories(to);
         int copied = 0;
         for (String name : names) {
-            Path file = notesDir.resolve(name);
+            String asset = from + "/" + name;
+            Path file = to.resolve(name);
+            String[] children = assets.list(asset);
+            if (children != null && children.length > 0) {
+                copied += copy(assets, asset, file);
+                continue;
+            }
             // an unreadable file with that name is left alone, never overwritten
             if (Files.exists(file)) {
                 continue;
             }
-            try (InputStream in = assets.open(ASSETS_DIR + "/" + name)) {
+            try (InputStream in = assets.open(asset)) {
                 Files.copy(in, file);
             }
             copied++;

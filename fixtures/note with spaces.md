@@ -1,5 +1,5 @@
 # Note with spaces
 
-A file created outside the app (e.g. on a computer): no header, and a name that isn't a timestamp, with spaces.
+A file created outside the app (e.g. on a computer): no header, and spaces in its name.
 
-The app should still list it, with an empty title and no tags, and keep the name when saving.
+The app should list it at the root, with no tag, and keep its name when saving.

@@ -1,0 +1,2 @@
+Ce fichier est en Latin-1 (ISO-8859-1), pas en UTF-8 : été, garçon, naïve, à côté.
+L'app l'ouvre en lecture seule.

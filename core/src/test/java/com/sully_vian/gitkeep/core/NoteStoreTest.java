@@ -13,6 +13,7 @@ import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.stream.Stream;
@@ -52,20 +53,26 @@ class NoteStoreTest {
 
     @Test
     void listsEveryFixtureAsItIs() throws IOException {
-        List<String> names;
-        try (Stream<Path> files = Files.list(FIXTURES)) {
-            names = files.map(TestFiles::name).sorted().toList();
-        }
-        for (String name : names) {
-            Files.copy(FIXTURES.resolve(name), dir.resolve(name));
+        List<String> paths = TestFiles.fixturePaths();
+        for (String path : paths) {
+            Path copy = dir.resolve(path);
+            Files.createDirectories(Objects.requireNonNull(copy.getParent()));
+            Files.copy(FIXTURES.resolve(path), copy);
         }
 
         List<Note> notes = new NoteStore(dir).list();
-        assertEquals(names, paths(notes));
+        assertEquals(paths, paths(notes));
+        List<String> readOnly = new ArrayList<>();
         for (Note note : notes) {
-            // the whole file, header included
-            assertEquals(Files.readString(FIXTURES.resolve(note.path())), note.content());
+            if (note.readOnly()) {
+                readOnly.add(note.path());
+            } else {
+                // the whole file, header included
+                assertEquals(Files.readString(FIXTURES.resolve(note.path())), note.content());
+            }
         }
+        // the files that aren't UTF-8: an image, and text in another encoding
+        assertEquals(List.of("français/Latin-1.txt", "photos/pixel.png"), readOnly);
     }
 
     @Test

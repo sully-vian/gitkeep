@@ -135,7 +135,7 @@ Notes lose their YAML header: a note is a file, its name is the file name (exten
 3. [x] Commits and dates in every folder: every change of the work tree is staged; a delete and an add with similar content are a rename (`Rename a.md to work/a.md`); dates walk every folder and follow renames. `.gitignore` becomes `.*.tmp`, for temp files in any folder. Logs write a short hash instead of a note's path.
 4. [x] Merges join every text file changed on both sides, whatever its extension; a binary file keeps this side's version.
 5. [x] List: name, tag and last edit of each note, newest edit first, notes never committed on top. Editor: a name field instead of the title, saying when the name is refused (forbidden character, taken); the whole file in the content field, read-only for files that aren't UTF-8. The note is moved when the editor is left, unless its new name is refused: it then keeps its name, and a message says so.
-6. [ ] Fixtures: renamed after their titles, some in folders (nested too), plus a binary file and a file in another encoding. Their YAML headers stay, as text.
+6. [x] Fixtures: renamed after their titles, some in folders (nested too), plus a binary file and a file in another encoding. Their YAML headers stay, as text.
 7. [ ] Check on the phone with git on a computer: folders made on the computer show as tags, a note renamed on the phone, the same note renamed on one side and edited on the other (kept under both names), a binary file left alone.
 
 **Done when:** notes made on a computer with any editor, in any folders, show up on the phone as they are, and the phone's renames reach the computer.
