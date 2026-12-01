@@ -8,11 +8,14 @@ import android.text.Editable;
 import android.text.TextWatcher;
 import android.widget.EditText;
 import android.widget.Toast;
+import androidx.annotation.StringRes;
 import androidx.appcompat.app.AppCompatActivity;
+import com.google.android.material.textfield.TextInputLayout;
 import com.sully_vian.gitkeep.core.LogPaths;
 import com.sully_vian.gitkeep.core.Note;
 import com.sully_vian.gitkeep.core.NoteStore;
 import java.io.IOException;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.NoSuchFileException;
 import java.time.OffsetDateTime;
 import java.util.logging.Level;
@@ -20,9 +23,15 @@ import java.util.logging.Logger;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The note editor: the path of one note, not editable yet, and its whole
- * content. Saves by itself: a moment after the last keystroke, and when leaving
- * the screen. A read-only note (not valid UTF-8) can't be edited.
+ * The note editor: the note's name, and its whole content. The content saves by
+ * itself: a moment after the last keystroke, and when leaving the screen. A
+ * read-only note (not valid UTF-8) can't be edited, but can be renamed.
+ *
+ * <p>
+ * The name is checked while typed: below the field, either the note's folder
+ * or why the name is refused. The note is renamed when the editor closes,
+ * after the last save, so that no save can follow under the old name. A name
+ * refused then is never used: the note keeps its name, and a message says so.
  *
  * <p>
  * Opened without {@link #EXTRA_PATH}, it starts a new note: its file name and
@@ -54,7 +63,8 @@ public class NoteActivity extends AppCompatActivity {
     private final Runnable saveLater = this::save;
 
     private NoteStore store;
-    private EditText title;
+    private TextInputLayout nameLayout;
+    private EditText name;
     private EditText body;
 
     /**
@@ -70,7 +80,8 @@ public class NoteActivity extends AppCompatActivity {
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_note);
-        title = findViewById(R.id.title);
+        nameLayout = findViewById(R.id.name_layout);
+        name = findViewById(R.id.name);
         body = findViewById(R.id.body);
 
         store = Notes.store(this);
@@ -106,9 +117,21 @@ public class NoteActivity extends AppCompatActivity {
                 handler.postDelayed(saveLater, SAVE_DELAY_MS);
             }
         };
-        // the name field comes with renaming; until then it only shows the path
-        title.setEnabled(false);
         body.addTextChangedListener(saveWhenIdle);
+        name.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                checkName();
+            }
+        });
     }
 
     @Override
@@ -117,9 +140,11 @@ public class NoteActivity extends AppCompatActivity {
         // leaving the screen (back, home, another app, rotation): save now
         handler.removeCallbacks(saveLater);
         save();
-        // closing (back): committed now, so that the commit comes before the
-        // list's reload, which is queued in its onResume, before this onStop
+        // closing (back): renamed and committed now, so that the commit comes
+        // before the list's reload, which is queued in its onResume, before this
+        // onStop
         if (isFinishing()) {
+            renameWhenClosing();
             commitWhenLeaving();
         }
     }
@@ -179,7 +204,8 @@ public class NoteActivity extends AppCompatActivity {
         runOnUiThread(() -> {
             saved = empty;
             onDisk = false;
-            title.setText(empty.path());
+            name.setText(empty.name());
+            showFolder();
             body.requestFocus();
         });
     }
@@ -210,10 +236,12 @@ public class NoteActivity extends AppCompatActivity {
             runOnUiThread(() -> {
                 saved = loaded;
                 onDisk = loadedOnDisk;
-                title.setText(loaded.path());
                 if (fillFields) {
+                    name.setText(loaded.name());
                     body.setText(loaded.content());
                 }
+                // after a rotation, the field keeps a name typed before it
+                checkName();
                 if (loaded.readOnly()) {
                     body.setFocusable(false);
                     body.setCursorVisible(false);
@@ -251,5 +279,103 @@ public class NoteActivity extends AppCompatActivity {
                 runOnUiThread(() -> Toast.makeText(this, R.string.note_not_saved, Toast.LENGTH_LONG).show());
             }
         });
+    }
+
+    /**
+     * Checks the name typed against the note's folder, on the I/O thread (a
+     * taken name is found on disk), and shows why it's refused, if it is.
+     */
+    private void checkName() {
+        Note note = saved;
+        if (note == null) {
+            // not read yet: checked once it is
+            return;
+        }
+        String typed = name.getText().toString();
+        if (typed.equals(note.name())) {
+            showFolder();
+            return;
+        }
+        String tag = note.tag();
+        Notes.IO.execute(() -> {
+            NoteStore.NameProblem problem = store.checkName(tag, typed);
+            runOnUiThread(() -> {
+                // only the answer for what the field still holds
+                if (!typed.equals(name.getText().toString())) {
+                    return;
+                }
+                if (problem == null) {
+                    showFolder();
+                } else {
+                    nameLayout.setError(getString(message(problem)));
+                }
+            });
+        });
+    }
+
+    /** Below the name: the note's folder ("In work/meetings"), nothing at the root. */
+    private void showFolder() {
+        nameLayout.setError(null);
+        nameLayout.setErrorEnabled(false);
+        String tag = saved == null ? "" : saved.tag();
+        nameLayout.setHelperText(tag.isEmpty() ? null : getString(R.string.name_in_tag, tag));
+    }
+
+    private static @StringRes int message(NoteStore.NameProblem problem) {
+        switch (problem) {
+            case EMPTY:
+                return R.string.name_empty;
+            case SLASH:
+                return R.string.name_slash;
+            case HIDDEN:
+                return R.string.name_hidden;
+            case TOO_LONG:
+                return R.string.name_too_long;
+            case TAKEN:
+            default:
+                return R.string.name_taken;
+        }
+    }
+
+    /**
+     * Moves the note to its new name, on the I/O thread, after the save queued
+     * just before. The name is checked again there: the folder may have changed
+     * since it was typed. A refused name leaves the note as it is, with a
+     * message. A new note never written (left empty) has nothing to rename.
+     */
+    private void renameWhenClosing() {
+        Note note = saved;
+        String typed = name.getText().toString();
+        if (note == null || !onDisk || typed.equals(note.name())) {
+            return;
+        }
+        // the application, not this screen, which is closing
+        Context app = getApplicationContext();
+        String from = note.path();
+        String to = Note.path(note.tag(), typed);
+        Notes.IO.execute(() -> {
+            NoteStore.NameProblem problem = store.checkName(note.tag(), typed);
+            if (problem == null) {
+                try {
+                    store.move(from, to);
+                    LOG.info("renamed " + LogPaths.hash(from) + " to " + LogPaths.hash(to));
+                    return;
+                } catch (FileAlreadyExistsException e) {
+                    // taken between the check and the move
+                    problem = NoteStore.NameProblem.TAKEN;
+                } catch (IOException e) {
+                    LOG.log(Level.SEVERE, "note not renamed: " + LogPaths.hash(from), e);
+                    showLater(app, app.getString(R.string.note_not_renamed));
+                    return;
+                }
+            }
+            LOG.info("rename refused: " + problem);
+            showLater(app, app.getString(R.string.name_refused, note.name(), app.getString(message(problem))));
+        });
+    }
+
+    /** A message from the I/O thread, shown even once this screen is gone. */
+    private static void showLater(Context app, String message) {
+        new Handler(Looper.getMainLooper()).post(() -> Toast.makeText(app, message, Toast.LENGTH_LONG).show());
     }
 }

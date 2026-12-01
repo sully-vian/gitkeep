@@ -28,7 +28,8 @@ import org.eclipse.jgit.api.errors.GitAPIException;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The note list, newest first. Tapping a note opens it, "New" starts one, and
+ * The note list: notes never committed on top, then the last edited first.
+ * Tapping a note opens it, "New" starts one, and
  * swiping a note deletes it.
  *
  * <p>
@@ -127,8 +128,8 @@ public class MainActivity extends AppCompatActivity {
     private void loadNotes(NoteStore store) {
         try {
             List<Note> loaded = store.list();
-            loaded.sort(Note.NEWEST_FIRST);
             Map<String, Instant> edits = lastEdits();
+            loaded.sort(Note.newestEditFirst(edits));
             runOnUiThread(() -> {
                 notes = loaded;
                 lastEdits = edits;

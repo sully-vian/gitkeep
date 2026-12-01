@@ -15,8 +15,9 @@ import java.time.Instant;
 import java.util.function.Consumer;
 
 /**
- * Rows of the note list: each note's path, and when it was last edited. {@link #submitList} compares the
- * new list with the old one, so that only the changed rows are redrawn.
+ * Rows of the note list: each note's name, then its tag and when it was last
+ * edited. {@link #submitList} compares the new list with the old one, so that
+ * only the changed rows are redrawn.
  */
 final class NoteAdapter extends ListAdapter<NoteRow, NoteAdapter.Row> {
 
@@ -32,7 +33,7 @@ final class NoteAdapter extends ListAdapter<NoteRow, NoteAdapter.Row> {
         super(new DiffUtil.ItemCallback<NoteRow>() {
             @Override
             public boolean areItemsTheSame(@NonNull NoteRow a, @NonNull NoteRow b) {
-                // the file name is the note's identity
+                // the path is the note's identity
                 return a.note().path().equals(b.note().path());
             }
 
@@ -74,26 +75,34 @@ final class NoteAdapter extends ListAdapter<NoteRow, NoteAdapter.Row> {
     @Override
     public void onBindViewHolder(@NonNull Row row, int position) {
         NoteRow item = getItem(position);
-        row.title.setText(item.note().path());
+        Note note = item.note();
+        row.name.setText(note.name());
+        String tag = note.tag();
         Instant edited = item.edited();
-        if (edited == null) {
-            row.edited.setVisibility(View.GONE);
+        // "5 minutes ago", "Yesterday", "12 Nov"
+        CharSequence when = edited == null ? null
+                : DateUtils.getRelativeTimeSpanString(edited.toEpochMilli(),
+                        System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS);
+        CharSequence details;
+        if (when == null) {
+            details = tag;
+        } else if (tag.isEmpty()) {
+            details = when;
         } else {
-            // "5 minutes ago", "Yesterday", "12 Nov"
-            row.edited.setText(DateUtils.getRelativeTimeSpanString(edited.toEpochMilli(),
-                    System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS));
-            row.edited.setVisibility(View.VISIBLE);
+            details = row.details.getContext().getString(R.string.row_tag_and_edit, tag, when);
         }
+        row.details.setText(details);
+        row.details.setVisibility(details.length() == 0 ? View.GONE : View.VISIBLE);
     }
 
     static final class Row extends RecyclerView.ViewHolder {
-        final TextView title;
-        final TextView edited;
+        final TextView name;
+        final TextView details;
 
         Row(View view) {
             super(view);
-            title = view.findViewById(R.id.title);
-            edited = view.findViewById(R.id.edited);
+            name = view.findViewById(R.id.name);
+            details = view.findViewById(R.id.details);
         }
     }
 }

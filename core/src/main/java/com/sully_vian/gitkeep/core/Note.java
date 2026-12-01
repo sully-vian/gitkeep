@@ -1,8 +1,9 @@
 package com.sully_vian.gitkeep.core;
 
+import java.time.Instant;
 import java.util.Comparator;
+import java.util.Map;
 import java.util.Objects;
-import java.util.regex.Pattern;
 
 /**
  * A note in memory: a file of the notes folder, nothing more. Its content is
@@ -21,31 +22,27 @@ import java.util.regex.Pattern;
 public record Note(String path, String content, boolean readOnly) {
 
     /**
-     * A file name made by the app: its creation time. Older versions added ".md",
-     * and "-2" for a second note in the same second.
-     */
-    private static final Pattern TIMESTAMP_NAME = Pattern.compile("\\d{8}-\\d{6}(-\\d+)?(\\.md)?");
-
-    /**
-     * Newest first, by file name: names made by the app are creation times, so
-     * they come first, newest first. Other notes follow, by path.
+     * The list's order: notes never committed first (just written: the app
+     * commits when the editor is left), by path, then the others, last edited
+     * first, by path when edited at the same time.
      *
-     * <p>
-     * Names are compared without their ".md", so that "20261116-200000-2"
-     * (created after "20261116-200000" in the same second) comes first: with the
-     * extension, "-" sorts before ".", and the order would be reversed.
+     * @param lastEdits when each note was last edited, by path, as from
+     *                  {@link GitRepo#lastEdits}; a note missing from it was never
+     *                  committed
      */
-    public static final Comparator<Note> NEWEST_FIRST = (a, b) -> {
-        boolean aTimestamp = a.hasTimestampName();
-        boolean bTimestamp = b.hasTimestampName();
-        if (aTimestamp != bTimestamp) {
-            return aTimestamp ? -1 : 1;
-        }
-        if (aTimestamp) {
-            return withoutExtension(b.name()).compareTo(withoutExtension(a.name()));
-        }
-        return a.path.compareTo(b.path);
-    };
+    public static Comparator<Note> newestEditFirst(Map<String, Instant> lastEdits) {
+        return (a, b) -> {
+            Instant aEdit = lastEdits.get(a.path);
+            Instant bEdit = lastEdits.get(b.path);
+            if ((aEdit == null) != (bEdit == null)) {
+                return aEdit == null ? -1 : 1;
+            }
+            if (aEdit != null && bEdit != null && !aEdit.equals(bEdit)) {
+                return bEdit.compareTo(aEdit);
+            }
+            return a.path.compareTo(b.path);
+        };
+    }
 
     /** @throws NullPointerException when anything is null */
     public Note {
@@ -79,13 +76,8 @@ public record Note(String path, String content, boolean readOnly) {
         return slash == -1 ? "" : path.substring(0, slash);
     }
 
-    /** Whether the file name is a creation time, as the app names notes. */
-    private boolean hasTimestampName() {
-        return TIMESTAMP_NAME.matcher(name()).matches();
-    }
-
-    private static String withoutExtension(String name) {
-        int dot = name.lastIndexOf('.');
-        return dot == -1 ? name : name.substring(0, dot);
+    /** The path of a note named name in the folder tag ("" for the root). */
+    public static String path(String tag, String name) {
+        return tag.isEmpty() ? name : tag + "/" + name;
     }
 }

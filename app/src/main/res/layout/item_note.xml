@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- One row of the note list: the note's title, and when it was last edited -->
+<!-- One row of the note list: the note's name, then its tag and when it was last edited -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -9,18 +9,19 @@
     android:paddingVertical="12dp">
 
     <TextView
-        android:id="@+id/title"
+        android:id="@+id/name"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:ellipsize="end"
         android:maxLines="1"
         android:textAppearance="?attr/textAppearanceBodyLarge" />
 
-    <!-- gone for a note never committed -->
+    <!-- "work/meetings · 5 minutes ago"; gone for a note at the root never committed -->
     <TextView
-        android:id="@+id/edited"
+        android:id="@+id/details"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:ellipsize="start"
         android:maxLines="1"
         android:textAppearance="?attr/textAppearanceBodySmall"
         android:textColor="?android:attr/textColorSecondary"

@@ -4,7 +4,19 @@
     <string name="notes_not_listed">Couldn\'t read the notes</string>
     <string name="note_not_read">Couldn\'t read this note</string>
     <string name="note_not_saved">Couldn\'t save this note</string>
-    <string name="title_hint">Title</string>
+    <string name="name_hint">Name</string>
+    <!-- below the name field: the note's folder -->
+    <string name="name_in_tag">In %1$s</string>
+    <string name="name_empty">A note needs a name</string>
+    <string name="name_slash">A name can\'t contain /</string>
+    <string name="name_hidden">A name can\'t start with a dot</string>
+    <string name="name_too_long">This name is too long</string>
+    <string name="name_taken">Another note or folder has this name</string>
+    <!-- when leaving the editor with a refused name: the name kept, then why -->
+    <string name="name_refused">Kept the name %1$s. %2$s</string>
+    <string name="note_not_renamed">Couldn\'t rename this note</string>
+    <!-- second line of a row in the list: tag, then last edit -->
+    <string name="row_tag_and_edit">%1$s · %2$s</string>
     <string name="body_hint">Note</string>
     <string name="new_note">New note</string>
     <string name="new_note_taken">A note was created this very second: try again</string>
