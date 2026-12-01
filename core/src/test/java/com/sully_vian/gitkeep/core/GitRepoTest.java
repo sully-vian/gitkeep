@@ -163,8 +163,17 @@ class GitRepoTest {
     }
 
     @Test
+    void addsUnionLineForEveryFileAfterTheNotesOnly() throws Exception {
+        // the line written before every text file was joined
+        String older = GitRepo.EOL_COMMENT + "\n" + GitRepo.EOL_LINE + "\n*.md merge=union\n";
+        write(GitRepo.ATTRIBUTES, older);
+        open().close();
+        assertEquals(older + GitRepo.UNION_COMMENT + "\n" + GitRepo.UNION_LINE + "\n", read(GitRepo.ATTRIBUTES));
+    }
+
+    @Test
     void completeAttributesAreLeftAlone() throws Exception {
-        String mine = "*.md merge=union\n* text=auto eol=lf\n";
+        String mine = "* merge=union\n* text=auto eol=lf\n";
         write(GitRepo.ATTRIBUTES, mine);
         open().close();
         assertEquals(mine, read(GitRepo.ATTRIBUTES));

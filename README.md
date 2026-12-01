@@ -36,7 +36,7 @@ The notes folder is the work tree of a git repository, with `.git` inside it. Th
 
 - `.gitattributes`, two lines:
   - `* text=auto eol=lf`: text files are stored with LF line endings, even when a note was edited with CRLF on another computer; binary files are left alone.
-  - `*.md merge=union`: when both sides changed the same lines of a `.md` note, git keeps the lines of both instead of stopping on a conflict (see "Conflicts"). Notes with other extensions can get the same line, by hand.
+  - `* merge=union`: when both sides changed the same lines of a text file, git keeps the lines of both instead of stopping on a conflict (see "Conflicts"). Git doesn't join binary files: it reports a conflict and leaves them as they are.
 - `.gitignore`: `.*.tmp`, the temp files of a note being saved, in any folder, which only a crash leaves behind.
 
 Each time the repository is opened, also one cloned or made by hand:
@@ -90,7 +90,7 @@ A conflict never stops a sync and never loses text:
 - **A file edited on one side, deleted on the other:** kept, with the edit. A note renamed on one side and edited on the other thus exists under both names: the phone's merge doesn't detect renames (git on a computer does).
 - **A binary file changed on both sides:** this side's version is kept.
 
-JGit 5.13 ignores `merge=union`, so the phone does this itself, for every text file. Git on a computer does the same for files that `.gitattributes` marks `merge=union` (`.md` by default); there, an edit against a delete still needs settling by hand.
+A file is binary as git sees it: a NUL byte in its first 8000 bytes. JGit 5.13 ignores `merge=union`, so the phone does this itself. Git on a computer joins text files the same way, from `.gitattributes`; there, a binary file changed on both sides, or an edit against a delete, still needs settling by hand.
 
 The merge commit's subject is always `Merge remote changes`, followed by its decisions, if any, so a joined note can be found and tidied later:
 

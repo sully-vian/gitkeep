@@ -1,5 +1,6 @@
 package com.sully_vian.gitkeep.core;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -90,8 +91,17 @@ class SyncManagerTest {
     }
 
     private void write(GitRepo repo, String name, String text) throws IOException {
+        writeBytes(repo, name, text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private void writeBytes(GitRepo repo, String name, byte[] bytes) throws IOException {
         clock.advance(60);
-        Files.write(dir(repo).resolve(name), text.getBytes(StandardCharsets.UTF_8));
+        Path file = dir(repo).resolve(name);
+        Path parent = file.getParent();
+        if (parent != null) {
+            Files.createDirectories(parent);
+        }
+        Files.write(file, bytes);
     }
 
     private static String read(GitRepo repo, String name) throws IOException {
@@ -482,21 +492,63 @@ class SyncManagerTest {
     }
 
     @Test
-    void otherFileKeepsThisSidesVersion() throws Exception {
+    void textFilesOfAnyExtensionAreJoined() throws Exception {
         GitRepo[] phones = syncedPhones();
         GitRepo a = phones[0];
         GitRepo b = phones[1];
+        write(a, "work/Ideas", "x\n");
         write(a, "data.txt", "x\n");
         assertOk(sync(a));
         assertOk(sync(b));
+        write(a, "work/Ideas", "from a\n");
+        write(b, "work/Ideas", "from b\n");
         write(a, "data.txt", "from a\n");
         write(b, "data.txt", "from b\n");
-        write(a, "a.md", "from a\n");
-        write(b, "a.md", "from b\n");
         assertOk(sync(a));
         assertOk(sync(b));
-        assertEquals("from b\n", read(b, "data.txt"));
-        assertEquals("Merge remote changes\n\nJoin a.md\nKeep data.txt, this side's version\n",
+        assertEquals("from b\nfrom a\n", read(b, "work/Ideas"));
+        assertEquals("from b\nfrom a\n", read(b, "data.txt"));
+        assertEquals("Merge remote changes\n\nJoin data.txt\nJoin work/Ideas\n",
+                lastCommit(b).getFullMessage());
+    }
+
+    @Test
+    void binaryFileKeepsThisSidesVersion() throws Exception {
+        GitRepo[] phones = syncedPhones();
+        GitRepo a = phones[0];
+        GitRepo b = phones[1];
+        byte[] fromA = {(byte) 0x89, 'P', 'N', 'G', 0, 1, 'a'};
+        byte[] fromB = {(byte) 0x89, 'P', 'N', 'G', 0, 1, 'b'};
+        writeBytes(a, "photo.png", new byte[] {(byte) 0x89, 'P', 'N', 'G', 0, 0});
+        assertOk(sync(a));
+        assertOk(sync(b));
+        writeBytes(a, "photo.png", fromA);
+        writeBytes(b, "photo.png", fromB);
+        assertOk(sync(a));
+        assertOk(sync(b));
+        assertArrayEquals(fromB, Files.readAllBytes(dir(b).resolve("photo.png")));
+        assertEquals("Merge remote changes\n\nKeep photo.png, this side's version\n",
+                lastCommit(b).getFullMessage());
+        // the other side gets b's version, the result of the merge
+        assertOk(sync(a));
+        assertArrayEquals(fromB, Files.readAllBytes(dir(a).resolve("photo.png")));
+    }
+
+    @Test
+    void textMadeBinaryOnOneSideIsNotJoined() throws Exception {
+        GitRepo[] phones = syncedPhones();
+        GitRepo a = phones[0];
+        GitRepo b = phones[1];
+        write(a, "file", "x\n");
+        assertOk(sync(a));
+        assertOk(sync(b));
+        byte[] binary = {'y', 0, '\n'};
+        writeBytes(a, "file", binary);
+        write(b, "file", "from b\n");
+        assertOk(sync(a));
+        assertOk(sync(b));
+        assertEquals("from b\n", read(b, "file"));
+        assertEquals("Merge remote changes\n\nKeep file, this side's version\n",
                 lastCommit(b).getFullMessage());
     }
 

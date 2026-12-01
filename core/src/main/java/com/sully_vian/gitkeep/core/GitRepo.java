@@ -72,12 +72,13 @@ public final class GitRepo implements AutoCloseable {
     static final String EOL_COMMENT = "# Written by gitkeep: text files are stored with LF line endings";
 
     /**
-     * When both sides of a merge changed the same lines of a note, git on a
+     * When both sides of a merge changed the same lines of a text file, git on a
      * computer keeps the lines of both instead of stopping on a conflict, as the
-     * app does when it merges.
+     * app does when it merges. Git doesn't join binary files: it reports a
+     * conflict and leaves them as they are.
      */
-    static final String UNION_LINE = "*.md merge=union";
-    static final String UNION_COMMENT = "# Written by gitkeep: a note changed on both sides keeps the lines of both";
+    static final String UNION_LINE = "* merge=union";
+    static final String UNION_COMMENT = "# Written by gitkeep: a text file changed on both sides keeps the lines of both";
 
     static final String ATTRIBUTES_TEXT = EOL_COMMENT + "\n" + EOL_LINE + "\n"
             + UNION_COMMENT + "\n" + UNION_LINE + "\n";
