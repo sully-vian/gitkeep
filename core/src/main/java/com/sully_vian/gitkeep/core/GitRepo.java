@@ -75,9 +75,14 @@ public final class GitRepo implements AutoCloseable {
     static final String ATTRIBUTES_TEXT = EOL_COMMENT + "\n" + EOL_LINE + "\n"
             + UNION_COMMENT + "\n" + UNION_LINE + "\n";
 
-    /** The temp files of {@link NoteStore#write}, left behind only by a crash. */
-    static final String IGNORE_TEXT = "# Written by gitkeep: temp files of notes being saved\n"
-            + "/.*.tmp\n";
+    /**
+     * The temp files of {@link NoteStore#write}, in any folder, left behind only
+     * by a crash.
+     */
+    static final String IGNORE_LINE = ".*.tmp";
+    static final String IGNORE_COMMENT = "# Written by gitkeep: temp files of notes being saved";
+
+    static final String IGNORE_TEXT = IGNORE_COMMENT + "\n" + IGNORE_LINE + "\n";
 
     static final String SETUP_MESSAGE = "Set up the repository";
 
@@ -105,8 +110,8 @@ public final class GitRepo implements AutoCloseable {
      * Every time, also for a repository made elsewhere: automatic garbage
      * collection is turned off (it needs Java classes Android doesn't have),
      * missing {@value #ATTRIBUTES} or {@value #IGNORE} files are written back,
-     * and the lines of {@link #ATTRIBUTES_TEXT} added to an
-     * {@value #ATTRIBUTES} that lacks them (committed with the next commit), a lock left by a commit that was killed
+     * and the app's lines added to one that lacks them (committed with the next
+     * commit), a lock left by a commit that was killed
      * halfway is removed, and so is a merge left unfinished by a sync that was
      * killed halfway.
      *
@@ -184,8 +189,8 @@ public final class GitRepo implements AutoCloseable {
     /**
      * Writes {@value #ATTRIBUTES} and {@value #IGNORE} when they're missing, e.g.
      * after taking a remote's files that don't have them, and adds the app's
-     * lines to an {@value #ATTRIBUTES} without them, e.g. one written before the
-     * union line existed. The rest of an existing file is left as it is. Not
+     * lines to one without them, e.g. one written before the union line existed,
+     * or a {@value #IGNORE} that ignored temp files at the root only. The rest of an existing file is left as it is. Not
      * committed.
      *
      * @return the names of the files written or changed
@@ -195,6 +200,7 @@ public final class GitRepo implements AutoCloseable {
         writeIfMissing(ATTRIBUTES, ATTRIBUTES_TEXT, written);
         addMissingLines(ATTRIBUTES, written, EOL_COMMENT, EOL_LINE, UNION_COMMENT, UNION_LINE);
         writeIfMissing(IGNORE, IGNORE_TEXT, written);
+        addMissingLines(IGNORE, written, IGNORE_COMMENT, IGNORE_LINE);
         return written;
     }
 

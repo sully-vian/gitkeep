@@ -42,7 +42,7 @@ The notes folder is the work tree of a git repository, with `.git` inside it. Th
 Each time the repository is opened, also one cloned or made by hand:
 
 - automatic garbage collection is turned off (`gc.auto = 0`), see above;
-- a missing `.gitattributes` or `.gitignore` is written back, and a `.gitattributes` without one of the lines above gets it added; this is committed with the next commit;
+- a missing `.gitattributes` or `.gitignore` is written back, and one without a line above gets it added, after the user's own lines; this is committed with the next commit;
 - a `.git/index.lock` is deleted. The app is the only program writing to the repository, from a single thread, so a lock found then was left by a commit killed halfway, and would make every later commit fail.
 
 ### Commits

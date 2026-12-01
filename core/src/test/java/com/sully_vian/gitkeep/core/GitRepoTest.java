@@ -124,7 +124,16 @@ class GitRepoTest {
     void keepsExistingSetupFiles() throws Exception {
         Files.write(dir.resolve(GitRepo.IGNORE), "mine\n".getBytes(StandardCharsets.UTF_8));
         open().close();
-        assertEquals("mine\n", read(GitRepo.IGNORE));
+        assertEquals("mine\n" + GitRepo.IGNORE_TEXT, read(GitRepo.IGNORE));
+    }
+
+    @Test
+    void addsTempLineToOlderIgnore() throws Exception {
+        // the older line ignored temp files at the root only
+        write(GitRepo.IGNORE, "# Written by gitkeep: temp files of notes being saved\n/.*.tmp\n");
+        open().close();
+        assertEquals("# Written by gitkeep: temp files of notes being saved\n/.*.tmp\n"
+                + GitRepo.IGNORE_TEXT, read(GitRepo.IGNORE));
     }
 
     @Test
@@ -317,6 +326,15 @@ class GitRepoTest {
         try (GitRepo repo = open()) {
             write(".123456.tmp", "half a note");
             assertNull(repo.commit());
+            assertTrue(Git.wrap(repo.repository()).status().call().getUntracked().isEmpty());
+        }
+    }
+
+    @Test
+    void tempFilesInFoldersAreIgnored() throws Exception {
+        try (GitRepo repo = open()) {
+            write("work/.123456.tmp", "half a note");
+            assertTrue(Git.wrap(repo.repository()).status().call().getUntracked().isEmpty());
         }
     }
 
