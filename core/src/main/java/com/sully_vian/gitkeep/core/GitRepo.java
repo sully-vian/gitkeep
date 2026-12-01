@@ -468,8 +468,8 @@ public final class GitRepo implements AutoCloseable {
     }
 
     /**
-     * When each file at the root was last edited, from the history, by file name
-     * (e.g. "20261117-143052.md"). Files never committed aren't in it. The
+     * When each file was last edited, from the history, by path (e.g.
+     * "work/Standup.md"), in every folder. Files never committed aren't in it. The
      * history is read once, then only the commits made since the last call.
      *
      * @return a copy, safe to hand to another thread
@@ -482,7 +482,7 @@ public final class GitRepo implements AutoCloseable {
         return edits;
     }
 
-    /** Every date known for the root's files: when added and last edited. */
+    /** Every date known for the files: when added and last edited. */
     Map<String, GitDates.FileDates> dates() throws IOException {
         dates.update(git.getRepository());
         return dates.all();

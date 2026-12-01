@@ -2,15 +2,16 @@ package com.sully_vian.gitkeep.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.Instant;
 import java.util.Map;
-import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.api.errors.GitAPIException;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -98,17 +99,56 @@ class GitDatesTest {
     }
 
     @Test
-    void subfoldersHaveNoDates() throws Exception {
+    void filesInFoldersHaveDates() throws Exception {
         try (GitRepo repo = open()) {
-            write("a.md", "1\n");
-            commitLater(repo, clock);
-            // committed by hand: the app never stages subfolders
-            write("sub/b.md", "1\n");
-            Git.wrap(repo.repository()).add().addFilepattern("sub").call();
-            Git.wrap(repo.repository()).commit().setMessage("sub").setSign(false).call();
+            write("work/meetings/Standup.md", "1\n");
+            Instant added = commitLater(repo, clock);
+            write("work/meetings/Standup.md", "2\n");
+            Instant edited = commitLater(repo, clock);
             Map<String, GitDates.FileDates> dates = repo.dates();
-            assertFalse(dates.containsKey("sub"));
-            assertFalse(dates.containsKey("sub/b.md"));
+            assertEquals(new GitDates.FileDates(added, edited), dates.get("work/meetings/Standup.md"));
+            assertFalse(dates.containsKey("work"));
+            assertFalse(dates.containsKey("work/meetings"));
+        }
+    }
+
+    private static final String LONG_TEXT = "first line\nsecond line\nthird line\nfourth line\n";
+
+    @Test
+    void renamedFilesKeepTheirAddedDate() throws Exception {
+        try (GitRepo repo = open()) {
+            write("todo.txt", LONG_TEXT);
+            Instant added = commitLater(repo, clock);
+            Files.createDirectories(dir.resolve("work"));
+            Files.move(dir.resolve("todo.txt"), dir.resolve("work/todo.txt"));
+            Instant moved = commitLater(repo, clock);
+            Files.move(dir.resolve("work/todo.txt"), dir.resolve("work/Todo list"));
+            write("work/Todo list", LONG_TEXT + "fifth line\n");
+            Instant renamed = commitLater(repo, clock);
+
+            Map<String, GitDates.FileDates> dates = repo.dates();
+            assertFalse(dates.containsKey("todo.txt"));
+            assertFalse(dates.containsKey("work/todo.txt"));
+            assertEquals(new GitDates.FileDates(added, renamed), dates.get("work/Todo list"));
+            assertNotEquals(moved, renamed);
+        }
+    }
+
+    @Test
+    void movedOverAnotherFileIsAnEdit() throws Exception {
+        try (GitRepo repo = open()) {
+            write("a.md", LONG_TEXT);
+            Instant aAdded = commitLater(repo, clock);
+            write("b.md", "other\n");
+            commitLater(repo, clock);
+            // b's content replaces a's: as for git without break detection, a
+            // was edited and b deleted
+            Files.move(dir.resolve("b.md"), dir.resolve("a.md"), StandardCopyOption.REPLACE_EXISTING);
+            Instant moved = commitLater(repo, clock);
+
+            Map<String, GitDates.FileDates> dates = repo.dates();
+            assertEquals(new GitDates.FileDates(aAdded, moved), dates.get("a.md"));
+            assertFalse(dates.containsKey("b.md"));
         }
     }
 
@@ -126,6 +166,10 @@ class GitDatesTest {
             write("c.md", "1\n");
             commitLater(repo, clock);
             write("c.md", "2\n");
+            commitLater(repo, clock);
+            write("work/d.md", LONG_TEXT);
+            commitLater(repo, clock);
+            Files.move(dir.resolve("work/d.md"), dir.resolve("e.md"));
             commitLater(repo, clock);
             cached = repo.dates();
         }

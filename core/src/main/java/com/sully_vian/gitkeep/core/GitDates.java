@@ -3,10 +3,12 @@ package com.sully_vian.gitkeep.core;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.logging.Logger;
+import org.eclipse.jgit.diff.DiffEntry;
+import org.eclipse.jgit.diff.RenameDetector;
 import org.eclipse.jgit.lib.Constants;
-import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevCommit;
@@ -18,9 +20,10 @@ import org.eclipse.jgit.treewalk.filter.TreeFilter;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The dates of the files at the root of a repository, read from its history,
- * since the files themselves hold none: when each file was added, and when it
- * was last edited.
+ * The dates of the files of a repository, in every folder, read from its
+ * history, since the files themselves hold none: when each file was added, and
+ * when it was last edited. A file keeps its added date when it's renamed or
+ * moved.
  *
  * <p>
  * Cached: the history is walked once, then only the commits made since the
@@ -37,10 +40,12 @@ final class GitDates {
      * The dates of one file, as it is in the last commit.
      *
      * @param added    when the file appeared: the author time of the commit that
-     *                 added it ({@code git log --diff-filter=A --format=%aI}). A
+     *                 added it, following renames
+     *                 ({@code git log --follow --diff-filter=A --format=%aI}). A
      *                 file deleted then added again counts from the new add.
-     * @param lastEdit when the file was last changed: the commit time of the last
-     *                 commit touching it ({@code git log -1 --format=%cI})
+     * @param lastEdit when the file was last changed, renames included: the
+     *                 commit time of the last commit touching it
+     *                 ({@code git log -1 --format=%cI})
      */
     record FileDates(Instant added, Instant lastEdit) {
     }
@@ -81,7 +86,7 @@ final class GitDates {
         LOG.info("dates read, new commits: " + commits);
     }
 
-    /** The dates of the root's files in the last commit, by file name: a copy. */
+    /** The dates of the files in the last commit, by path: a copy. */
     Map<String, FileDates> all() {
         return new HashMap<>(dates);
     }
@@ -89,6 +94,7 @@ final class GitDates {
     private void read(Repository repository, RevWalk revWalk, RevCommit commit) throws IOException {
         Instant authored = commit.getAuthorIdent().getWhen().toInstant();
         Instant committed = commit.getCommitterIdent().getWhen().toInstant();
+        List<DiffEntry> changes;
         try (TreeWalk walk = new TreeWalk(repository)) {
             if (commit.getParentCount() == 0) {
                 walk.addTree(new EmptyTreeIterator());
@@ -96,24 +102,35 @@ final class GitDates {
                 walk.addTree(revWalk.parseCommit(commit.getParent(0)).getTree());
             }
             walk.addTree(commit.getTree());
-            // not recursive: the root's entries only; subfolders are skipped below
-            walk.setRecursive(false);
+            walk.setRecursive(true);
             walk.setFilter(TreeFilter.ANY_DIFF);
-            while (walk.next()) {
-                String path = walk.getPathString();
-                FileMode before = walk.getFileMode(0);
-                FileMode after = walk.getFileMode(1);
-                if (after == FileMode.MISSING) {
-                    dates.remove(path);
-                } else if (after == FileMode.TREE) {
-                    // a folder: not a note
-                    dates.remove(path);
-                } else if (before == FileMode.MISSING || before == FileMode.TREE) {
+            RenameDetector renames = new RenameDetector(repository);
+            renames.setRenameScore(GitRepo.RENAME_SCORE);
+            renames.addAll(DiffEntry.scan(walk));
+            changes = renames.compute();
+        }
+        // each path is in one change only (a rename's new path wasn't in the
+        // parent), so the order doesn't matter
+        for (DiffEntry change : changes) {
+            String path = change.getNewPath();
+            switch (change.getChangeType()) {
+                case ADD:
+                case COPY:
                     dates.put(path, new FileDates(authored, committed));
-                } else {
+                    break;
+                case MODIFY: {
                     FileDates old = dates.get(path);
                     dates.put(path, new FileDates(old == null ? authored : old.added(), committed));
+                    break;
                 }
+                case RENAME: {
+                    FileDates old = dates.remove(change.getOldPath());
+                    dates.put(path, new FileDates(old == null ? authored : old.added(), committed));
+                    break;
+                }
+                case DELETE:
+                    dates.remove(change.getOldPath());
+                    break;
             }
         }
     }
