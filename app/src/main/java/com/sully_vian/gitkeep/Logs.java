@@ -1,6 +1,7 @@
 package com.sully_vian.gitkeep;
 
 import android.content.Context;
+import com.sully_vian.gitkeep.core.LogPaths;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -22,7 +23,9 @@ import java.util.logging.Logger;
  * (older), at most {@link #FILE_LIMIT} bytes each.
  *
  * <p>
- * Only file names are logged, never note content, titles or credentials, so the
+ * Never note content, credentials, nor note paths, which are titles: the app
+ * logs a short hash of a path ("note 3f2a9c01"), and the file's lines go
+ * through {@link LogPaths#scrub} for the paths in exception messages. So the
  * file can be shared.
  */
 final class Logs {
@@ -55,7 +58,7 @@ final class Logs {
             // %g: 0 for the current file, 1 for the previous one
             FileHandler file = new FileHandler(dir.resolve("gitkeep.%g.log").toString(),
                     FILE_LIMIT, FILE_COUNT, true);
-            file.setFormatter(new LineFormatter());
+            file.setFormatter(new LineFormatter(Notes.dir(context).toString()));
             file.setLevel(Level.INFO);
             APP.addHandler(file);
         } catch (IOException e) {
@@ -77,6 +80,12 @@ final class Logs {
      * "2026-11-24 01:45:05.203 INFO    NoteStore  listed 12 notes (0 skipped)".
      */
     private static final class LineFormatter extends Formatter {
+
+        private final String notesDir;
+
+        LineFormatter(String notesDir) {
+            this.notesDir = notesDir;
+        }
 
         private static final DateTimeFormatter TIME = DateTimeFormatter
                 .ofPattern("yyyy-MM-dd HH:mm:ss.SSS")
@@ -100,7 +109,7 @@ final class Logs {
                 record.getThrown().printStackTrace(new PrintWriter(trace));
                 line.append(trace);
             }
-            return line.toString();
+            return LogPaths.scrub(line.toString(), notesDir);
         }
     }
 }

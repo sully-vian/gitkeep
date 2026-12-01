@@ -50,7 +50,8 @@ import org.jspecify.annotations.Nullable;
  * branches, never the work tree, the index or the local branch.
  *
  * <p>
- * Logs file names only, never what's in the notes.
+ * Logs counts and the app's own files only, never a note's path or what's in
+ * it.
  */
 public final class GitRepo implements AutoCloseable {
 

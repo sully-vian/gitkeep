@@ -59,7 +59,7 @@ Edit work/meetings/Standup.md
 Rename todo.txt to work/todo.txt
 ```
 
-Names are titles, so the app's log file, meant to be shared for troubleshooting, writes a short hash of a note's path instead (`note 3f2a9c01`).
+Names are titles, so the app's log file, meant to be shared for troubleshooting, writes a short hash of a note's path instead (`note 3f2a9c01`), also for the paths in error messages.
 
 ## Sync
 

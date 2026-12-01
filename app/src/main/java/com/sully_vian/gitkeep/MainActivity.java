@@ -11,6 +11,7 @@ import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.snackbar.BaseTransientBottomBar;
 import com.google.android.material.snackbar.Snackbar;
+import com.sully_vian.gitkeep.core.LogPaths;
 import com.sully_vian.gitkeep.core.Note;
 import com.sully_vian.gitkeep.core.NoteStore;
 import com.sully_vian.gitkeep.core.SyncManager;
@@ -176,7 +177,7 @@ public class MainActivity extends AppCompatActivity {
                 .setAction(R.string.undo, v -> {
                     // too late if a newer delete is replacing this message
                     if (pendingDelete == note) {
-                        LOG.info("delete undone: " + note.path());
+                        LOG.info("delete undone: " + LogPaths.hash(note.path()));
                         pendingDelete = null;
                         showNotes();
                     }
@@ -211,7 +212,7 @@ public class MainActivity extends AppCompatActivity {
                 store.delete(path);
                 Notes.commit(this);
             } catch (IOException e) {
-                LOG.log(Level.SEVERE, "note not deleted: " + path, e);
+                LOG.log(Level.SEVERE, "note not deleted: " + LogPaths.hash(path), e);
                 runOnUiThread(() -> Toast.makeText(this, R.string.note_not_deleted, Toast.LENGTH_LONG).show());
                 // back in the list, since it's still on disk
                 loadNotes(store);

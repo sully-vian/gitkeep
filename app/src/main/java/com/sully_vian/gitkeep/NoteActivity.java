@@ -9,6 +9,7 @@ import android.text.TextWatcher;
 import android.widget.EditText;
 import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
+import com.sully_vian.gitkeep.core.LogPaths;
 import com.sully_vian.gitkeep.core.Note;
 import com.sully_vian.gitkeep.core.NoteStore;
 import java.io.IOException;
@@ -196,7 +197,7 @@ public class NoteActivity extends AppCompatActivity {
             boolean exists = true;
             try {
                 note = store.read(path);
-                LOG.info("opened " + path);
+                LOG.info("opened " + LogPaths.hash(path));
             } catch (NoSuchFileException e) {
                 if (!mayBeMissing) {
                     throw e;
@@ -220,7 +221,7 @@ public class NoteActivity extends AppCompatActivity {
                 }
             });
         } catch (IOException | IllegalArgumentException e) {
-            LOG.log(Level.SEVERE, "note not read: " + path, e);
+            LOG.log(Level.SEVERE, "note not read: " + LogPaths.hash(path), e);
             runOnUiThread(() -> {
                 Toast.makeText(this, R.string.note_not_read, Toast.LENGTH_LONG).show();
                 finish();
@@ -246,7 +247,7 @@ public class NoteActivity extends AppCompatActivity {
             try {
                 store.write(edited);
             } catch (IOException e) {
-                LOG.log(Level.SEVERE, "note not saved: " + edited.path(), e);
+                LOG.log(Level.SEVERE, "note not saved: " + LogPaths.hash(edited.path()), e);
                 runOnUiThread(() -> Toast.makeText(this, R.string.note_not_saved, Toast.LENGTH_LONG).show());
             }
         });
