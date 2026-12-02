@@ -15,25 +15,26 @@ import java.time.Instant;
 import java.util.function.Consumer;
 
 /**
- * Rows of the note list: each note's title, and when it was last edited. {@link #submitList} compares the
- * new list with the old one, so that only the changed rows are redrawn.
+ * Rows of the note list: each note's name, then its tag and when it was last
+ * edited. {@link #submitList} compares the new list with the old one, so that
+ * only the changed rows are redrawn.
  */
 final class NoteAdapter extends ListAdapter<NoteRow, NoteAdapter.Row> {
 
-    private final Consumer<Note> onClick;
-    private final Consumer<Note> onDelete;
+    private final Consumer<String> onClick;
+    private final Consumer<String> onDelete;
 
     /**
-     * @param onClick  called with the tapped note
-     * @param onDelete called with the note to delete, when chosen from a screen
+     * @param onClick  called with the tapped note's path
+     * @param onDelete called with the path of the note to delete, when chosen from a screen
      *                 reader's actions (swiping is hard to do with one)
      */
-    NoteAdapter(Consumer<Note> onClick, Consumer<Note> onDelete) {
+    NoteAdapter(Consumer<String> onClick, Consumer<String> onDelete) {
         super(new DiffUtil.ItemCallback<NoteRow>() {
             @Override
             public boolean areItemsTheSame(@NonNull NoteRow a, @NonNull NoteRow b) {
-                // the file name is the note's identity
-                return a.note().path().equals(b.note().path());
+                // the path is the note's identity
+                return a.path().equals(b.path());
             }
 
             @Override
@@ -60,40 +61,48 @@ final class NoteAdapter extends ListAdapter<NoteRow, NoteAdapter.Row> {
     }
 
     /** Calls the action with the note the row shows now: rows are reused for other notes. */
-    private void withNote(Row row, Consumer<Note> action) {
+    private void withNote(Row row, Consumer<String> action) {
         int position = row.getBindingAdapterPosition();
         if (position != RecyclerView.NO_POSITION) {
-            action.accept(getItem(position).note());
+            action.accept(getItem(position).path());
         }
     }
 
-    Note noteAt(int position) {
-        return getItem(position).note();
+    String pathAt(int position) {
+        return getItem(position).path();
     }
 
     @Override
     public void onBindViewHolder(@NonNull Row row, int position) {
         NoteRow item = getItem(position);
-        row.title.setText(item.note().displayTitle());
+        String path = item.path();
+        row.name.setText(Note.name(path));
+        String tag = Note.tag(path);
         Instant edited = item.edited();
-        if (edited == null) {
-            row.edited.setVisibility(View.GONE);
+        // "5 minutes ago", "Yesterday", "12 Nov"
+        CharSequence when = edited == null ? null
+                : DateUtils.getRelativeTimeSpanString(edited.toEpochMilli(),
+                        System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS);
+        CharSequence details;
+        if (when == null) {
+            details = tag;
+        } else if (tag.isEmpty()) {
+            details = when;
         } else {
-            // "5 minutes ago", "Yesterday", "12 Nov"
-            row.edited.setText(DateUtils.getRelativeTimeSpanString(edited.toEpochMilli(),
-                    System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS));
-            row.edited.setVisibility(View.VISIBLE);
+            details = row.details.getContext().getString(R.string.row_tag_and_edit, tag, when);
         }
+        row.details.setText(details);
+        row.details.setVisibility(details.length() == 0 ? View.GONE : View.VISIBLE);
     }
 
     static final class Row extends RecyclerView.ViewHolder {
-        final TextView title;
-        final TextView edited;
+        final TextView name;
+        final TextView details;
 
         Row(View view) {
             super(view);
-            title = view.findViewById(R.id.title);
-            edited = view.findViewById(R.id.edited);
+            name = view.findViewById(R.id.name);
+            details = view.findViewById(R.id.details);
         }
     }
 }

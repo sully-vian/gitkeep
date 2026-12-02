@@ -15,11 +15,13 @@ A note is a file, and the app works like a file system: nothing is read from a n
 - **Content:** the whole file, as UTF-8, written exactly as typed. A YAML header or `#tags` are just text. A file that isn't valid UTF-8 (an image…) opens read-only, so that saving can't lose what a text field can't hold.
 - **Dates** come from git: the last edit is the time of the last commit changing the file, the creation the time of the commit that added it, following renames. A note never committed has no date.
 
-A name is refused when it is empty, contains `/`, starts with `.`, or is taken in its folder (case-sensitive, as on Linux: the repository is meant for Linux, Android and WSL). A refused name is never used, nor changed into another: the note keeps its name. A new note is first named after its creation time, `YYYYMMDD-HHMMSS`, and is refused if that name is taken.
+A name is refused when it is empty, contains `/` or a null character, starts with `.`, is longer than 255 bytes (the file system's limit), or is taken in its folder by a note or a folder (case-sensitive, as on Linux: the repository is meant for Linux, Android and WSL). A refused name is never used, nor changed into another: the note keeps its name. A new note is first named after its creation time, `YYYYMMDD-HHMMSS`, and is refused if that name is taken.
 
 Two devices can still create the same path before they sync; their merge joins the two files (see "Conflicts").
 
-In the app, a note is a `Note(path, content)`, with `name()` and `tag()` taken from the path. `NoteStore` lists, reads, writes, moves and deletes notes; a write goes through a temp file renamed over the note, so a crash never leaves half a note.
+The list shows each note's name, tag and last edit, last edited first, with notes never committed on top. The editor shows the name, checked while typed, and the whole file; the note is renamed when the editor is left, unless the name is refused: it then keeps its name, and a message says so. A new note left empty isn't created, even with a name typed; a message says so too.
+
+In the app, a note is a `Note(path, content, readOnly)`, with `name()` and `tag()` taken from the path. `NoteStore` lists, reads, writes, moves and deletes notes. Listing reads no file, since a repository may hold large photos or PDFs: a note's content is read when it's opened. A write goes through a temp file renamed over the note, so a crash never leaves half a note.
 
 ## Git library
 
@@ -36,18 +38,18 @@ The notes folder is the work tree of a git repository, with `.git` inside it. Th
 
 - `.gitattributes`, two lines:
   - `* text=auto eol=lf`: text files are stored with LF line endings, even when a note was edited with CRLF on another computer; binary files are left alone.
-  - `*.md merge=union`: when both sides changed the same lines of a `.md` note, git keeps the lines of both instead of stopping on a conflict (see "Conflicts"). Notes with other extensions can get the same line, by hand.
+  - `* merge=union`: when both sides changed the same lines of a text file, git keeps the lines of both instead of stopping on a conflict (see "Conflicts"). Git doesn't join binary files: it reports a conflict and leaves them as they are.
 - `.gitignore`: `.*.tmp`, the temp files of a note being saved, in any folder, which only a crash leaves behind.
 
 Each time the repository is opened, also one cloned or made by hand:
 
 - automatic garbage collection is turned off (`gc.auto = 0`), see above;
-- a missing `.gitattributes` or `.gitignore` is written back, and a `.gitattributes` without one of the lines above gets it added; this is committed with the next commit;
+- a missing `.gitattributes` or `.gitignore` is written back, and one without a line above gets it added, after the user's own lines; this is committed with the next commit;
 - a `.git/index.lock` is deleted. The app is the only program writing to the repository, from a single thread, so a lock found then was left by a commit killed halfway, and would make every later commit fail.
 
 ### Commits
 
-A commit takes every change of the work tree since the last one. The app commits when the editor is left (not on each autosave, nor on a rotation), once the "Undo" of a delete is gone, and at launch for anything left uncommitted. A note renamed in the editor is moved then, in that commit.
+A commit takes every change of the work tree since the last one. The app commits when the editor is left (not on each autosave, nor on a rotation), once the "Undo" of a delete is gone, and at launch for anything left uncommitted. A note renamed in the editor is moved when the editor is left, then committed.
 
 Messages name the files by their path, never their content: `Edit Groceries.md` for one file, else a summary and one line per file. A delete and an add with similar content are a rename (git's rename detection):
 
@@ -59,7 +61,7 @@ Edit work/meetings/Standup.md
 Rename todo.txt to work/todo.txt
 ```
 
-Names are titles, so the app's log file, meant to be shared for troubleshooting, writes a short hash of a note's path instead (`note 3f2a9c01`).
+Names are titles, so the app's log file, meant to be shared for troubleshooting, writes a short hash of a note's path instead (`note 3f2a9c01`), also for the paths in error messages; so does logcat. The messages of git errors are left out, since they name files from the repository's root.
 
 ## Sync
 
@@ -90,7 +92,7 @@ A conflict never stops a sync and never loses text:
 - **A file edited on one side, deleted on the other:** kept, with the edit. A note renamed on one side and edited on the other thus exists under both names: the phone's merge doesn't detect renames (git on a computer does).
 - **A binary file changed on both sides:** this side's version is kept.
 
-JGit 5.13 ignores `merge=union`, so the phone does this itself, for every text file. Git on a computer does the same for files that `.gitattributes` marks `merge=union` (`.md` by default); there, an edit against a delete still needs settling by hand.
+A file is binary as git sees it: a NUL byte in its first 8000 bytes. JGit 5.13 ignores `merge=union`, so the phone does this itself. Git on a computer joins text files the same way, from `.gitattributes`; there, a binary file changed on both sides, or an edit against a delete, still needs settling by hand.
 
 The merge commit's subject is always `Merge remote changes`, followed by its decisions, if any, so a joined note can be found and tidied later:
 

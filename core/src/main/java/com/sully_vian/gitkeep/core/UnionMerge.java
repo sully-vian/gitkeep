@@ -28,11 +28,12 @@ import org.jspecify.annotations.Nullable;
  * Finishes a merge that stopped on conflicts, so that a sync never stops on
  * one and never loses text:
  * <ul>
- * <li>a note (".md") changed on both sides gets the lines of both, this side's
- * first, without conflict markers: git's "union" merge, which JGit 5.13
- * doesn't apply from ".gitattributes";
+ * <li>a text file changed on both sides, whatever its extension, gets the
+ * lines of both, this side's first, without conflict markers: git's "union"
+ * merge, which JGit 5.13 doesn't apply from ".gitattributes";
  * <li>a file edited on one side and deleted on the other is kept, edited;
- * <li>any other file changed on both sides keeps this side's version.
+ * <li>a binary file changed on both sides keeps this side's version: its
+ * bytes can't be joined.
  * </ul>
  */
 final class UnionMerge {
@@ -40,7 +41,7 @@ final class UnionMerge {
     /**
      * What was decided, by file name, each list sorted.
      *
-     * @param joined      notes that got the lines of both sides
+     * @param joined      text files that got the lines of both sides
      * @param keptDeleted files kept, with their edit, though deleted on one side
      * @param keptOurs    files that kept this side's version
      */
@@ -84,12 +85,16 @@ final class UnionMerge {
             ObjectId theirs = ids[2];
             byte[] content;
             if (ours != null && theirs != null) {
-                if (path.endsWith(".md")) {
-                    content = union(bytes(repository, base), bytes(repository, ours), bytes(repository, theirs));
-                    joined.add(path);
-                } else {
-                    content = bytes(repository, ours);
+                byte[] baseBytes = bytes(repository, base);
+                byte[] oursBytes = bytes(repository, ours);
+                byte[] theirsBytes = bytes(repository, theirs);
+                // binary as git sees it: a NUL byte near the start
+                if (RawText.isBinary(baseBytes) || RawText.isBinary(oursBytes) || RawText.isBinary(theirsBytes)) {
+                    content = oursBytes;
                     keptOurs.add(path);
+                } else {
+                    content = union(baseBytes, oursBytes, theirsBytes);
+                    joined.add(path);
                 }
             } else if (ours != null || theirs != null) {
                 content = bytes(repository, ours != null ? ours : theirs);

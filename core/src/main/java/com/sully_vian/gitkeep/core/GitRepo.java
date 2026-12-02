@@ -3,11 +3,12 @@ package com.sully_vian.gitkeep.core;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Arrays;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -22,6 +23,9 @@ import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.api.RmCommand;
 import org.eclipse.jgit.api.Status;
 import org.eclipse.jgit.api.errors.GitAPIException;
+import org.eclipse.jgit.diff.DiffEntry;
+import org.eclipse.jgit.diff.RenameDetector;
+import org.eclipse.jgit.dircache.DirCacheIterator;
 import org.eclipse.jgit.lib.ConfigConstants;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectId;
@@ -30,7 +34,9 @@ import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.RepositoryState;
 import org.eclipse.jgit.lib.StoredConfig;
 import org.eclipse.jgit.revwalk.RevCommit;
+import org.eclipse.jgit.treewalk.EmptyTreeIterator;
 import org.eclipse.jgit.treewalk.TreeWalk;
+import org.eclipse.jgit.treewalk.filter.TreeFilter;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -44,7 +50,8 @@ import org.jspecify.annotations.Nullable;
  * branches, never the work tree, the index or the local branch.
  *
  * <p>
- * Logs file names only, never what's in the notes.
+ * Logs counts and the app's own files only, never a note's path or what's in
+ * it.
  */
 public final class GitRepo implements AutoCloseable {
 
@@ -65,19 +72,25 @@ public final class GitRepo implements AutoCloseable {
     static final String EOL_COMMENT = "# Written by gitkeep: text files are stored with LF line endings";
 
     /**
-     * When both sides of a merge changed the same lines of a note, git on a
+     * When both sides of a merge changed the same lines of a text file, git on a
      * computer keeps the lines of both instead of stopping on a conflict, as the
-     * app does when it merges.
+     * app does when it merges. Git doesn't join binary files: it reports a
+     * conflict and leaves them as they are.
      */
-    static final String UNION_LINE = "*.md merge=union";
-    static final String UNION_COMMENT = "# Written by gitkeep: a note changed on both sides keeps the lines of both";
+    static final String UNION_LINE = "* merge=union";
+    static final String UNION_COMMENT = "# Written by gitkeep: a text file changed on both sides keeps the lines of both";
 
     static final String ATTRIBUTES_TEXT = EOL_COMMENT + "\n" + EOL_LINE + "\n"
             + UNION_COMMENT + "\n" + UNION_LINE + "\n";
 
-    /** The temp files of {@link NoteStore#write}, left behind only by a crash. */
-    static final String IGNORE_TEXT = "# Written by gitkeep: temp files of notes being saved\n"
-            + "/.*.tmp\n";
+    /**
+     * The temp files of {@link NoteStore#write}, in any folder, left behind only
+     * by a crash.
+     */
+    static final String IGNORE_LINE = ".*.tmp";
+    static final String IGNORE_COMMENT = "# Written by gitkeep: temp files of notes being saved";
+
+    static final String IGNORE_TEXT = IGNORE_COMMENT + "\n" + IGNORE_LINE + "\n";
 
     static final String SETUP_MESSAGE = "Set up the repository";
 
@@ -105,8 +118,8 @@ public final class GitRepo implements AutoCloseable {
      * Every time, also for a repository made elsewhere: automatic garbage
      * collection is turned off (it needs Java classes Android doesn't have),
      * missing {@value #ATTRIBUTES} or {@value #IGNORE} files are written back,
-     * and the lines of {@link #ATTRIBUTES_TEXT} added to an
-     * {@value #ATTRIBUTES} that lacks them (committed with the next commit), a lock left by a commit that was killed
+     * and the app's lines added to one that lacks them (committed with the next
+     * commit), a lock left by a commit that was killed
      * halfway is removed, and so is a merge left unfinished by a sync that was
      * killed halfway.
      *
@@ -184,8 +197,8 @@ public final class GitRepo implements AutoCloseable {
     /**
      * Writes {@value #ATTRIBUTES} and {@value #IGNORE} when they're missing, e.g.
      * after taking a remote's files that don't have them, and adds the app's
-     * lines to an {@value #ATTRIBUTES} without them, e.g. one written before the
-     * union line existed. The rest of an existing file is left as it is. Not
+     * lines to one without them, e.g. one written before the union line existed,
+     * or a {@value #IGNORE} that ignored temp files at the root only. The rest of an existing file is left as it is. Not
      * committed.
      *
      * @return the names of the files written or changed
@@ -195,6 +208,7 @@ public final class GitRepo implements AutoCloseable {
         writeIfMissing(ATTRIBUTES, ATTRIBUTES_TEXT, written);
         addMissingLines(ATTRIBUTES, written, EOL_COMMENT, EOL_LINE, UNION_COMMENT, UNION_LINE);
         writeIfMissing(IGNORE, IGNORE_TEXT, written);
+        addMissingLines(IGNORE, written, IGNORE_COMMENT, IGNORE_LINE);
         return written;
     }
 
@@ -240,130 +254,155 @@ public final class GitRepo implements AutoCloseable {
         LOG.info("added lines to " + name);
     }
 
+    /** A file moved, with or without changes to its content. */
+    record Rename(String from, String to) {
+    }
+
     /**
-     * Commits every file of the folder's root that was added, edited or deleted
-     * since the last commit. Files in subfolders are never staged, and ignored
-     * files (temp files) never seen.
+     * How similar a delete and an add must be to be a rename, in percent of
+     * their content: git's own default, so that "git log --follow" on a
+     * computer sees the same renames.
+     */
+    static final int RENAME_SCORE = 50;
+
+    /**
+     * Commits every file of the work tree, in any folder, that was added,
+     * edited, moved or deleted since the last commit. Ignored files (temp files)
+     * are never seen.
      *
      * <p>
-     * The message names the files, never their content: "Edit
-     * 20261124-015725.md" for one file, or a summary line followed by one line
-     * per file.
+     * The message names the files by their path, never their content: "Edit
+     * work/Standup.md" for one file, or a summary line followed by one line per
+     * file. A file deleted and another added with similar content are a rename:
+     * "Rename todo.txt to work/todo.txt".
      *
      * @return the new commit, or null when nothing changed
      */
     public @Nullable RevCommit commit() throws IOException, GitAPIException {
         Set<String> changed = new TreeSet<>();
         Status status = git.status().call();
-        addRootPaths(changed, status.getUntracked());
-        addRootPaths(changed, status.getAdded());
-        addRootPaths(changed, status.getModified());
-        addRootPaths(changed, status.getChanged());
-        addRootPaths(changed, status.getMissing());
-        addRootPaths(changed, status.getRemoved());
+        changed.addAll(status.getUntracked());
+        changed.addAll(status.getAdded());
+        changed.addAll(status.getModified());
+        changed.addAll(status.getChanged());
+        changed.addAll(status.getMissing());
+        changed.addAll(status.getRemoved());
         if (changed.isEmpty()) {
             return null;
         }
 
-        // what the change is, from the last commit and the folder (the index may
-        // hold the staged half of an interrupted commit)
+        // the index may hold the staged half of an interrupted commit: the folder
+        // is what counts
+        List<String> toAdd = new ArrayList<>();
+        List<String> toRemove = new ArrayList<>();
+        for (String path : changed) {
+            (Files.exists(dir.resolve(path), LinkOption.NOFOLLOW_LINKS) ? toAdd : toRemove).add(path);
+        }
+        stage(toAdd, toRemove);
+
         List<String> added = new ArrayList<>();
         List<String> edited = new ArrayList<>();
+        List<Rename> renamed = new ArrayList<>();
         List<String> deleted = new ArrayList<>();
-        List<String> unstaged = new ArrayList<>();
-        Set<String> inHead = headPaths(changed);
-        for (String path : changed) {
-            boolean exists = Files.exists(dir.resolve(path));
-            if (inHead.contains(path)) {
-                (exists ? edited : deleted).add(path);
-            } else if (exists) {
-                added.add(path);
-            } else {
-                // staged, then deleted before any commit: nothing to say about it
-                unstaged.add(path);
+        for (DiffEntry entry : stagedChanges()) {
+            switch (entry.getChangeType()) {
+                case ADD:
+                case COPY:
+                    added.add(entry.getNewPath());
+                    break;
+                case MODIFY:
+                    edited.add(entry.getNewPath());
+                    break;
+                case RENAME:
+                    renamed.add(new Rename(entry.getOldPath(), entry.getNewPath()));
+                    break;
+                case DELETE:
+                    deleted.add(entry.getOldPath());
+                    break;
             }
         }
-
-        List<String> toAdd = new ArrayList<>(added);
-        toAdd.addAll(edited);
-        List<String> toRemove = new ArrayList<>(deleted);
-        toRemove.addAll(unstaged);
-        if (toAdd.isEmpty() && deleted.isEmpty()) {
-            stage(toAdd, toRemove);
+        if (added.isEmpty() && edited.isEmpty() && renamed.isEmpty() && deleted.isEmpty()) {
+            // e.g. staged, then deleted before any commit
             return null;
         }
-        return commitFiles(message(added, edited, deleted), toAdd, toRemove);
-    }
-
-    /** Only the files at the root: a path with a "/" is in a subfolder. */
-    private static void addRootPaths(Set<String> into, Set<String> paths) {
-        for (String path : paths) {
-            if (path.indexOf('/') == -1) {
-                into.add(path);
-            }
-        }
-    }
-
-    /** Which of the given root paths are in the last commit. */
-    private Set<String> headPaths(Set<String> paths) throws IOException {
-        Set<String> found = new HashSet<>();
-        Repository repository = git.getRepository();
-        ObjectId head = repository.resolve(Constants.HEAD + "^{tree}");
-        if (head == null) {
-            // no commit yet
-            return found;
-        }
-        try (TreeWalk walk = new TreeWalk(repository)) {
-            walk.addTree(head);
-            // not recursive: only the root's entries
-            walk.setRecursive(false);
-            while (walk.next()) {
-                if (paths.contains(walk.getPathString())) {
-                    found.add(walk.getPathString());
-                }
-            }
-        }
-        return found;
+        return commitStaged(message(added, edited, renamed, deleted), changed.size());
     }
 
     /**
-     * "Edit 20261124-015725.md" for one file. For several, a summary line, then
-     * one line per file, added first, then edited, then deleted:
+     * What the index changes from the last commit, renames detected, sorted by
+     * path.
+     */
+    private List<DiffEntry> stagedChanges() throws IOException {
+        Repository repository = git.getRepository();
+        ObjectId head = repository.resolve(Constants.HEAD + "^{tree}");
+        try (TreeWalk walk = new TreeWalk(repository)) {
+            if (head == null) {
+                walk.addTree(new EmptyTreeIterator());
+            } else {
+                walk.addTree(head);
+            }
+            walk.addTree(new DirCacheIterator(repository.readDirCache()));
+            walk.setRecursive(true);
+            walk.setFilter(TreeFilter.ANY_DIFF);
+            RenameDetector renames = new RenameDetector(repository);
+            renames.setRenameScore(RENAME_SCORE);
+            renames.addAll(DiffEntry.scan(walk));
+            List<DiffEntry> entries = new ArrayList<>(renames.compute());
+            entries.sort(Comparator.comparing(entry -> entry.getChangeType() == DiffEntry.ChangeType.DELETE
+                    ? entry.getOldPath()
+                    : entry.getNewPath()));
+            return entries;
+        }
+    }
+
+    /**
+     * "Edit work/Standup.md" for one file. For several, a summary line, then one
+     * line per file, added first, then edited, renamed, deleted:
      *
      * <pre>
-     * Edit 2 notes, delete 1
+     * Edit 2 notes, rename 1
      *
-     * Edit 20261124-015725.md
-     * Edit 20261125-080000.md
-     * Delete 20261101-090000.md
+     * Edit Groceries.md
+     * Edit work/meetings/Standup.md
+     * Rename todo.txt to work/todo.txt
      * </pre>
      *
-     * "notes" when every file is a ".md", "files" otherwise.
+     * "notes" when every file is a note (not hidden, nor in a hidden folder),
+     * "files" otherwise.
      */
-    static String message(List<String> added, List<String> edited, List<String> deleted) {
+    static String message(List<String> added, List<String> edited, List<Rename> renamed,
+            List<String> deleted) {
         List<String> lines = new ArrayList<>();
+        List<String> paths = new ArrayList<>();
         for (String path : added) {
             lines.add("Add " + path);
+            paths.add(path);
         }
         for (String path : edited) {
             lines.add("Edit " + path);
+            paths.add(path);
+        }
+        for (Rename rename : renamed) {
+            lines.add("Rename " + rename.from() + " to " + rename.to());
+            paths.add(rename.from());
+            paths.add(rename.to());
         }
         for (String path : deleted) {
             lines.add("Delete " + path);
+            paths.add(path);
         }
         if (lines.size() == 1) {
             return lines.get(0);
         }
 
         boolean allNotes = true;
-        for (List<String> group : Arrays.asList(added, edited, deleted)) {
-            for (String path : group) {
-                allNotes &= path.endsWith(".md");
-            }
+        for (String path : paths) {
+            allNotes &= NoteStore.isNotePath(path);
         }
         List<String> parts = new ArrayList<>();
         int firstCount = addPart(parts, "add", added.size(), 0);
         firstCount = addPart(parts, "edit", edited.size(), firstCount);
+        firstCount = addPart(parts, "rename", renamed.size(), firstCount);
         firstCount = addPart(parts, "delete", deleted.size(), firstCount);
         // the noun after the first count only: "Add 2 notes, edit 1"
         String noun = (allNotes ? " note" : " file") + (firstCount == 1 ? "" : "s");
@@ -388,7 +427,7 @@ public final class GitRepo implements AutoCloseable {
     }
 
     /**
-     * Stages the given root files and commits them, as the app's author.
+     * Stages the given files and commits them, as the app's author.
      *
      * @param added   files to add or update in the index
      * @param removed files to remove from the index
@@ -396,6 +435,11 @@ public final class GitRepo implements AutoCloseable {
     private RevCommit commitFiles(String message, List<String> added, List<String> removed)
             throws GitAPIException {
         stage(added, removed);
+        return commitStaged(message, added.size() + removed.size());
+    }
+
+    /** Commits the index as it is, as the app's author. */
+    private RevCommit commitStaged(String message, int files) throws GitAPIException {
         PersonIdent ident = ident();
         RevCommit commit = git.commit()
                 .setMessage(message)
@@ -404,7 +448,7 @@ public final class GitRepo implements AutoCloseable {
                 // a signing setting from a git config must never make commits fail
                 .setSign(Boolean.FALSE)
                 .call();
-        LOG.info("committed " + commit.abbreviate(7).name() + ", files: " + (added.size() + removed.size()));
+        LOG.info("committed " + commit.abbreviate(7).name() + ", files: " + files);
         return commit;
     }
 
@@ -426,8 +470,8 @@ public final class GitRepo implements AutoCloseable {
     }
 
     /**
-     * When each file at the root was last edited, from the history, by file name
-     * (e.g. "20261117-143052.md"). Files never committed aren't in it. The
+     * When each file was last edited, from the history, by path (e.g.
+     * "work/Standup.md"), in every folder. Files never committed aren't in it. The
      * history is read once, then only the commits made since the last call.
      *
      * @return a copy, safe to hand to another thread
@@ -440,7 +484,7 @@ public final class GitRepo implements AutoCloseable {
         return edits;
     }
 
-    /** Every date known for the root's files: when added and last edited. */
+    /** Every date known for the files: when added and last edited. */
     Map<String, GitDates.FileDates> dates() throws IOException {
         dates.update(git.getRepository());
         return dates.all();

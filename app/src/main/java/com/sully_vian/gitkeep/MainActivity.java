@@ -11,6 +11,7 @@ import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.snackbar.BaseTransientBottomBar;
 import com.google.android.material.snackbar.Snackbar;
+import com.sully_vian.gitkeep.core.LogPaths;
 import com.sully_vian.gitkeep.core.Note;
 import com.sully_vian.gitkeep.core.NoteStore;
 import com.sully_vian.gitkeep.core.SyncManager;
@@ -27,7 +28,8 @@ import org.eclipse.jgit.api.errors.GitAPIException;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The note list, newest first. Tapping a note opens it, "New" starts one, and
+ * The note list: notes never committed on top, then the last edited first.
+ * Tapping a note opens it, "New" starts one, and
  * swiping a note deletes it.
  *
  * <p>
@@ -44,8 +46,8 @@ public class MainActivity extends AppCompatActivity {
 
     private final NoteAdapter adapter = new NoteAdapter(this::openNote, this::deleteWithUndo);
 
-    /** The notes as last read, sorted. Only used on the main thread. */
-    private List<Note> notes = new ArrayList<>();
+    /** The paths of the notes as last listed, sorted. Only used on the main thread. */
+    private List<String> notes = new ArrayList<>();
 
     /** When each note was last committed, by path, as last read. Only used on the main thread. */
     private Map<String, Instant> lastEdits = new HashMap<>();
@@ -54,7 +56,9 @@ public class MainActivity extends AppCompatActivity {
     private boolean syncing;
 
     /** Swiped away, but still on disk: "Undo" is showing. Null when there's none. */
-    private @Nullable Note pendingDelete;
+    private @Nullable String pendingDelete;
+
+    /** The message offering to undo {@link #pendingDelete}; null with it. */
     private @Nullable Snackbar undoMessage;
 
     @Override
@@ -64,14 +68,22 @@ public class MainActivity extends AppCompatActivity {
 
         RecyclerView list = findViewById(R.id.notes);
         list.setAdapter(adapter);
-        new ItemTouchHelper(new SwipeToDelete(this, position -> deleteWithUndo(adapter.noteAt(position))))
+        new ItemTouchHelper(new SwipeToDelete(this, position -> deleteWithUndo(adapter.pathAt(position))))
                 .attachToRecyclerView(list);
-        // a note added at the top (a new note) would otherwise stay above the
-        // visible rows: RecyclerView keeps showing the rows that were there
+        // a note added at the top (a new note), or moved there (just edited),
+        // would otherwise stay above the visible rows: RecyclerView keeps showing
+        // the rows that were there
         adapter.registerAdapterDataObserver(new RecyclerView.AdapterDataObserver() {
             @Override
             public void onItemRangeInserted(int positionStart, int itemCount) {
                 if (positionStart == 0) {
+                    list.scrollToPosition(0);
+                }
+            }
+
+            @Override
+            public void onItemRangeMoved(int fromPosition, int toPosition, int itemCount) {
+                if (toPosition == 0) {
                     list.scrollToPosition(0);
                 }
             }
@@ -125,9 +137,9 @@ public class MainActivity extends AppCompatActivity {
     /** Runs on the I/O thread; the list is updated on the main thread. */
     private void loadNotes(NoteStore store) {
         try {
-            List<Note> loaded = store.list();
-            loaded.sort(Note.NEWEST_FIRST);
+            List<String> loaded = store.list();
             Map<String, Instant> edits = lastEdits();
+            loaded.sort(Note.newestEditFirst(edits));
             runOnUiThread(() -> {
                 notes = loaded;
                 lastEdits = edits;
@@ -154,43 +166,47 @@ public class MainActivity extends AppCompatActivity {
 
     /** Shows every note except the one waiting to be deleted. */
     private void showNotes() {
-        String hidden = pendingDelete == null ? null : pendingDelete.path();
+        String hidden = pendingDelete;
         List<NoteRow> shown = new ArrayList<>();
-        for (Note note : notes) {
-            if (!note.path().equals(hidden)) {
-                shown.add(new NoteRow(note, lastEdits.get(note.path())));
+        for (String path : notes) {
+            if (!path.equals(hidden)) {
+                shown.add(new NoteRow(path, lastEdits.get(path)));
             }
         }
         adapter.submitList(shown);
     }
 
     /** Takes the note off the list and offers to undo. Nothing is deleted yet. */
-    private void deleteWithUndo(Note note) {
+    private void deleteWithUndo(String note) {
         // only the last delete can be undone
         commitDelete();
         pendingDelete = note;
         showNotes();
 
-        undoMessage = Snackbar.make(findViewById(R.id.notes), R.string.note_deleted, UNDO_MS)
-                .setAnchorView(R.id.new_note)
-                .setAction(R.string.undo, v -> {
-                    // too late if a newer delete is replacing this message
-                    if (pendingDelete == note) {
-                        LOG.info("delete undone: " + note.path());
-                        pendingDelete = null;
-                        showNotes();
-                    }
-                })
-                .addCallback(new BaseTransientBottomBar.BaseCallback<Snackbar>() {
-                    @Override
-                    public void onDismissed(Snackbar message, int event) {
-                        // not after "Undo", nor for a message replaced by a newer delete's
-                        if (pendingDelete == note) {
-                            commitDelete();
-                        }
-                    }
-                });
-        undoMessage.show();
+        // Each message acts only while it is the current one: once Undo is
+        // tapped, or a newer delete has replaced it, it no longer stands for
+        // pendingDelete, even if the same note is swiped again before its exit
+        // animation ends. Comparing the note instead would let this message
+        // delete the newer one when it finishes leaving.
+        Snackbar message = Snackbar.make(findViewById(R.id.notes), R.string.note_deleted, UNDO_MS)
+                .setAnchorView(R.id.new_note);
+        message.setAction(R.string.undo, v -> {
+            if (message == undoMessage) {
+                LOG.info("delete undone: " + LogPaths.hash(note));
+                undoMessage = null;
+                pendingDelete = null;
+                showNotes();
+            }
+        }).addCallback(new BaseTransientBottomBar.BaseCallback<Snackbar>() {
+            @Override
+            public void onDismissed(Snackbar dismissed, int event) {
+                if (dismissed == undoMessage) {
+                    commitDelete();
+                }
+            }
+        });
+        undoMessage = message;
+        message.show();
     }
 
     /** Deletes the file of the note swiped away, if any, on the I/O thread. */
@@ -198,11 +214,14 @@ public class MainActivity extends AppCompatActivity {
         if (pendingDelete == null) {
             return;
         }
-        String path = pendingDelete.path();
+        String path = pendingDelete;
         pendingDelete = null;
-        notes.removeIf(note -> note.path().equals(path));
-        if (undoMessage != null) {
-            undoMessage.dismiss();
+        notes.removeIf(path::equals);
+        // no longer the current message: its own dismissal does nothing more
+        Snackbar message = undoMessage;
+        undoMessage = null;
+        if (message != null) {
+            message.dismiss();
         }
 
         NoteStore store = Notes.store(this);
@@ -211,7 +230,7 @@ public class MainActivity extends AppCompatActivity {
                 store.delete(path);
                 Notes.commit(this);
             } catch (IOException e) {
-                LOG.log(Level.SEVERE, "note not deleted: " + path, e);
+                LOG.log(Level.SEVERE, "note not deleted: " + LogPaths.hash(path), e);
                 runOnUiThread(() -> Toast.makeText(this, R.string.note_not_deleted, Toast.LENGTH_LONG).show());
                 // back in the list, since it's still on disk
                 loadNotes(store);
@@ -273,9 +292,9 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void openNote(Note note) {
+    private void openNote(String path) {
         Intent intent = new Intent(this, NoteActivity.class);
-        intent.putExtra(NoteActivity.EXTRA_PATH, note.path());
+        intent.putExtra(NoteActivity.EXTRA_PATH, path);
         startActivity(intent);
     }
 }
