@@ -387,6 +387,8 @@ public class NoteActivity extends AppCompatActivity {
                 return R.string.name_empty;
             case SLASH:
                 return R.string.name_slash;
+            case NUL:
+                return R.string.name_nul;
             case HIDDEN:
                 return R.string.name_hidden;
             case TOO_LONG:

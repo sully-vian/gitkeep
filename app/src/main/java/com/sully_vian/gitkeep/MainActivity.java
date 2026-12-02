@@ -57,6 +57,8 @@ public class MainActivity extends AppCompatActivity {
 
     /** Swiped away, but still on disk: "Undo" is showing. Null when there's none. */
     private @Nullable String pendingDelete;
+
+    /** The message offering to undo {@link #pendingDelete}; null with it. */
     private @Nullable Snackbar undoMessage;
 
     @Override
@@ -181,26 +183,30 @@ public class MainActivity extends AppCompatActivity {
         pendingDelete = note;
         showNotes();
 
-        undoMessage = Snackbar.make(findViewById(R.id.notes), R.string.note_deleted, UNDO_MS)
-                .setAnchorView(R.id.new_note)
-                .setAction(R.string.undo, v -> {
-                    // too late if a newer delete is replacing this message
-                    if (note.equals(pendingDelete)) {
-                        LOG.info("delete undone: " + LogPaths.hash(note));
-                        pendingDelete = null;
-                        showNotes();
-                    }
-                })
-                .addCallback(new BaseTransientBottomBar.BaseCallback<Snackbar>() {
-                    @Override
-                    public void onDismissed(Snackbar message, int event) {
-                        // not after "Undo", nor for a message replaced by a newer delete's
-                        if (note.equals(pendingDelete)) {
-                            commitDelete();
-                        }
-                    }
-                });
-        undoMessage.show();
+        // Each message acts only while it is the current one: once Undo is
+        // tapped, or a newer delete has replaced it, it no longer stands for
+        // pendingDelete, even if the same note is swiped again before its exit
+        // animation ends. Comparing the note instead would let this message
+        // delete the newer one when it finishes leaving.
+        Snackbar message = Snackbar.make(findViewById(R.id.notes), R.string.note_deleted, UNDO_MS)
+                .setAnchorView(R.id.new_note);
+        message.setAction(R.string.undo, v -> {
+            if (message == undoMessage) {
+                LOG.info("delete undone: " + LogPaths.hash(note));
+                undoMessage = null;
+                pendingDelete = null;
+                showNotes();
+            }
+        }).addCallback(new BaseTransientBottomBar.BaseCallback<Snackbar>() {
+            @Override
+            public void onDismissed(Snackbar dismissed, int event) {
+                if (dismissed == undoMessage) {
+                    commitDelete();
+                }
+            }
+        });
+        undoMessage = message;
+        message.show();
     }
 
     /** Deletes the file of the note swiped away, if any, on the I/O thread. */
@@ -211,8 +217,11 @@ public class MainActivity extends AppCompatActivity {
         String path = pendingDelete;
         pendingDelete = null;
         notes.removeIf(path::equals);
-        if (undoMessage != null) {
-            undoMessage.dismiss();
+        // no longer the current message: its own dismissal does nothing more
+        Snackbar message = undoMessage;
+        undoMessage = null;
+        if (message != null) {
+            message.dismiss();
         }
 
         NoteStore store = Notes.store(this);

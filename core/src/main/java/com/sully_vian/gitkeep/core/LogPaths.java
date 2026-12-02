@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Note paths as the logs write them. A path is a note's title ("work/Doctor
@@ -86,6 +87,29 @@ public final class LogPaths {
         if (notesDirs.isEmpty()) {
             return text;
         }
+        Matcher matcher = pathPattern(notesDirs).matcher(text);
+        StringBuffer scrubbed = new StringBuffer();
+        while (matcher.find()) {
+            String found = matcher.group(1);
+            matcher.appendReplacement(scrubbed, Matcher.quoteReplacement(hash(found == null ? "" : found)));
+        }
+        matcher.appendTail(scrubbed);
+        return scrubbed.toString();
+    }
+
+    /** A folder list and its pattern, kept since the folders never change. */
+    private record Compiled(List<String> notesDirs, Pattern pattern) {
+    }
+
+    /** The last pattern compiled; logging threads share it. */
+    private static volatile @Nullable Compiled lastCompiled;
+
+    /** The pattern of a path in one of the folders, compiled once per folder list. */
+    private static Pattern pathPattern(List<String> notesDirs) {
+        Compiled last = lastCompiled;
+        if (last != null && last.notesDirs().equals(notesDirs)) {
+            return last.pattern();
+        }
         StringBuilder folders = new StringBuilder();
         for (String notesDir : notesDirs) {
             if (folders.length() > 0) {
@@ -95,16 +119,11 @@ public final class LogPaths {
         }
         // a folder's path, then the note's path, up to a line break, the end, or
         // " -> " before another folder's path
-        Pattern path = Pattern.compile("(?:" + folders + ")(.*?)(?=[\\r\\n]|\\z| -> (?:" + folders + "))",
+        Pattern pattern = Pattern.compile("(?:" + folders + ")(.*?)(?=[\\r\\n]|\\z| -> (?:" + folders + "))",
                 Pattern.DOTALL);
-        Matcher matcher = path.matcher(text);
-        StringBuffer scrubbed = new StringBuffer();
-        while (matcher.find()) {
-            String found = matcher.group(1);
-            matcher.appendReplacement(scrubbed, Matcher.quoteReplacement(hash(found == null ? "" : found)));
-        }
-        matcher.appendTail(scrubbed);
-        return scrubbed.toString();
+        // a copy: the caller's list may change afterwards
+        lastCompiled = new Compiled(new ArrayList<>(notesDirs), pattern);
+        return pattern;
     }
 
     /**

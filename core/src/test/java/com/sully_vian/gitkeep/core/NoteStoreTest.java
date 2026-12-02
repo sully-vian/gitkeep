@@ -325,6 +325,9 @@ class NoteStoreTest {
         NoteStore store = new NoteStore(dir);
         assertEquals(NoteStore.NameProblem.EMPTY, store.checkName("", ""));
         assertEquals(NoteStore.NameProblem.SLASH, store.checkName("", "a/b"));
+        // refused before the folder is looked at: Path refuses it with an unchecked exception
+        assertEquals(NoteStore.NameProblem.NUL, store.checkName("", "a\0b"));
+        assertEquals(NoteStore.NameProblem.NUL, store.checkName("work", "a\0b"));
         assertEquals(NoteStore.NameProblem.HIDDEN, store.checkName("", ".a"));
         assertEquals(NoteStore.NameProblem.HIDDEN, store.checkName("", ".."));
         assertEquals(NoteStore.NameProblem.TOO_LONG, store.checkName("", "é".repeat(128)));

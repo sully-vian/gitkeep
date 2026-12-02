@@ -255,6 +255,11 @@ public final class NoteStore {
         EMPTY,
         /** "/" separates folders: it can't be in a name. */
         SLASH,
+        /**
+         * The NUL character ends a name in the file system, which refuses it; it
+         * can only come from pasted text.
+         */
+        NUL,
         /** A name starting with "." would make the note hidden. */
         HIDDEN,
         /** More than the 255 bytes (UTF-8) a file name can have on Linux and Android. */
@@ -292,6 +297,9 @@ public final class NoteStore {
         }
         if (name.contains("/")) {
             return NameProblem.SLASH;
+        }
+        if (name.indexOf('\0') >= 0) {
+            return NameProblem.NUL;
         }
         if (name.startsWith(".")) {
             return NameProblem.HIDDEN;

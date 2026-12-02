@@ -110,4 +110,14 @@ class LogPathsTest {
         String text = DIR + "/a.md\rnext";
         assertEquals(LogPaths.hash("a.md") + "\rnext", LogPaths.scrub(text, DIR));
     }
+
+    @Test
+    void patternFollowsTheFolders() {
+        // the pattern is kept between calls: another folder list must not reuse it
+        assertEquals(LogPaths.hash("a.md"), LogPaths.scrub("/one/a.md", "/one"));
+        assertEquals(LogPaths.hash("a.md"), LogPaths.scrub("/one/a.md", "/one"));
+        assertEquals("/one/a.md", LogPaths.scrub("/one/a.md", "/two"));
+        assertEquals(LogPaths.hash("b.md"), LogPaths.scrub("/two/b.md", "/two"));
+        assertEquals(LogPaths.hash("a.md"), LogPaths.scrub("/one/a.md", Arrays.asList("/one", "/two")));
+    }
 }

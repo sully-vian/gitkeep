@@ -9,6 +9,8 @@
     <string name="name_in_tag">In %1$s</string>
     <string name="name_empty">A note needs a name</string>
     <string name="name_slash">A name can\'t contain /</string>
+    <!-- a null character, invisible, from pasted text -->
+    <string name="name_nul">A name can\'t contain a null character</string>
     <string name="name_hidden">A name can\'t start with a dot</string>
     <string name="name_too_long">This name is too long</string>
     <string name="name_taken">Another note or folder has this name</string>
