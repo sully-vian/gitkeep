@@ -1,5 +1,6 @@
 package com.sully_vian.gitkeep;
 
+import android.content.res.ColorStateList;
 import android.text.format.DateUtils;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -77,32 +78,40 @@ final class NoteAdapter extends ListAdapter<NoteRow, NoteAdapter.Row> {
         NoteRow item = getItem(position);
         String path = item.path();
         row.name.setText(Note.name(path));
-        String tag = Note.tag(path);
+
         Instant edited = item.edited();
-        // "5 minutes ago", "Yesterday", "12 Nov"
-        CharSequence when = edited == null ? null
-                : DateUtils.getRelativeTimeSpanString(edited.toEpochMilli(),
-                        System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS);
-        CharSequence details;
-        if (when == null) {
-            details = tag;
-        } else if (tag.isEmpty()) {
-            details = when;
+        if (edited != null) {
+            CharSequence lastEdited = DateUtils.getRelativeTimeSpanString(edited.toEpochMilli(),
+                    System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS);
+            row.lastEdited.setText(lastEdited);
+            row.lastEdited.setVisibility(View.VISIBLE);
         } else {
-            details = row.details.getContext().getString(R.string.row_tag_and_edit, tag, when);
+            row.lastEdited.setVisibility(View.GONE);
         }
-        row.details.setText(details);
-        row.details.setVisibility(details.length() == 0 ? View.GONE : View.VISIBLE);
+
+        String tag = Note.tag(path);
+        if (!tag.isEmpty()) {
+            int bgColor = NoteColor.background(tag);
+            int textColor = NoteColor.text(tag);
+            row.tag.setText(tag);
+            row.tag.setBackgroundTintList(ColorStateList.valueOf(bgColor));
+            row.tag.setTextColor(textColor);
+            row.tag.setVisibility(View.VISIBLE);
+        } else {
+            row.tag.setVisibility(View.GONE);
+        }
     }
 
     static final class Row extends RecyclerView.ViewHolder {
         final TextView name;
-        final TextView details;
+        final TextView lastEdited;
+        final TextView tag;
 
         Row(View view) {
             super(view);
             name = view.findViewById(R.id.name);
-            details = view.findViewById(R.id.details);
+            lastEdited = view.findViewById(R.id.last_edited);
+            tag = view.findViewById(R.id.tag);
         }
     }
 }

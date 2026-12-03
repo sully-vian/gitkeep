@@ -19,8 +19,6 @@
     <!-- leaving a new note with a name typed but nothing else -->
     <string name="empty_note_not_created">Empty note not created</string>
     <string name="note_not_renamed">Couldn\'t rename this note</string>
-    <!-- second line of a row in the list: tag, then last edit -->
-    <string name="row_tag_and_edit">%1$s · %2$s</string>
     <string name="body_hint">Note</string>
     <string name="new_note">New note</string>
     <string name="new_note_taken">A note was created this very second: try again</string>

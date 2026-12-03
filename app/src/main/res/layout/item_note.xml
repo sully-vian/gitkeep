@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- One row of the note list: the note's name, then its tag and when it was last edited -->
+<!-- one row of the note's list -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -8,6 +8,7 @@
     android:paddingHorizontal="16dp"
     android:paddingVertical="12dp">
 
+    <!-- note's name -->
     <TextView
         android:id="@+id/name"
         android:layout_width="match_parent"
@@ -16,14 +17,41 @@
         android:maxLines="1"
         android:textAppearance="?attr/textAppearanceBodyLarge" />
 
-    <!-- "work/meetings · 5 minutes ago"; gone for a note at the root never committed -->
-    <TextView
-        android:id="@+id/details"
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:ellipsize="start"
-        android:maxLines="1"
-        android:textAppearance="?attr/textAppearanceBodySmall"
-        android:textColor="?android:attr/textColorSecondary"
-        android:visibility="gone" />
+        android:orientation="horizontal">
+
+        <!-- note's last edited time -->
+        <TextView
+            android:id="@+id/last_edited"
+            android:layout_height="wrap_content"
+            android:layout_width="wrap_content"
+            android:ellipsize="start"
+            android:maxLines="1"
+            android:textAppearance="?attr/textAppearanceBodySmall"
+            android:textColor="?android:attr/textColorSecondary"
+            android:visibility="gone" />
+
+        <FrameLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="8dp">
+
+            <!-- note's tag -->
+            <TextView
+                android:id="@+id/tag"
+                android:layout_height="wrap_content"
+                android:layout_width="wrap_content"
+                android:layout_gravity="end"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="2dp"
+                android:background="@drawable/bg_badge"
+                android:ellipsize="start"
+                android:maxLines="1"
+                android:textAppearance="?attr/textAppearanceBodySmall"
+                android:visibility="gone" />
+        </FrameLayout>
+    </LinearLayout>
 </LinearLayout>
