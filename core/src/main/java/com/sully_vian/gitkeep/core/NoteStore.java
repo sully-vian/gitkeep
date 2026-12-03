@@ -198,7 +198,7 @@ public final class NoteStore {
                 channel.force(true);
             }
             Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE);
-            LOG.info("wrote a note");
+            LOG.info("wrote " + note.path());
         } finally {
             // only still there when something failed
             Files.deleteIfExists(temp);
@@ -218,7 +218,7 @@ public final class NoteStore {
     public void delete(String path) throws IOException {
         Path file = resolve(path);
         if (Files.deleteIfExists(file)) {
-            LOG.info("deleted a note");
+            LOG.info("deleted " + path);
             tidyFolders(file.getParent(), dir);
         }
     }
@@ -374,7 +374,7 @@ public final class NoteStore {
             }
             throw e;
         }
-        LOG.info("moved a note");
+        LOG.info("moved " + from + " to " + to);
         tidyFolders(source.getParent(), dir);
     }
 

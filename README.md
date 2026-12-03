@@ -61,8 +61,6 @@ Edit work/meetings/Standup.md
 Rename todo.txt to work/todo.txt
 ```
 
-Names are titles, so the app's log file, meant to be shared for troubleshooting, writes a short hash of a note's path instead (`note 3f2a9c01`), also for the paths in error messages; so does logcat. The messages of git errors are left out, since they name files from the repository's root.
-
 ## Sync
 
 `SyncManager` syncs with a remote over HTTPS, with a username and a personal access token:

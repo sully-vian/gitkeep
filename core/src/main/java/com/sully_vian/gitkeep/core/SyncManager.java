@@ -286,9 +286,9 @@ public final class SyncManager {
                         throw new SyncFailure(Result.of(Outcome.ERROR, "merge left conflicts"));
                     }
                     commitMerge(repository, UnionMerge.message(MERGE_MESSAGE, decisions));
-                    LOG.info("merged, joined: " + LogPaths.hash(decisions.joined())
-                            + ", kept: " + LogPaths.hash(decisions.keptDeleted())
-                            + ", this side's: " + LogPaths.hash(decisions.keptOurs()));
+                    LOG.info("merged, joined: " + decisions.joined()
+                            + ", kept: " + decisions.keptDeleted()
+                            + ", this side's: " + decisions.keptOurs());
                 } else if (status != MergeResult.MergeStatus.ALREADY_UP_TO_DATE) {
                     undoMerge(repository);
                     throw new SyncFailure(Result.of(Outcome.ERROR, "merge " + status.toString().toLowerCase(Locale.ROOT)));

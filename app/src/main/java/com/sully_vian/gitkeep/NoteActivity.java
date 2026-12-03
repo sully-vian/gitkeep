@@ -11,7 +11,6 @@ import android.widget.Toast;
 import androidx.annotation.StringRes;
 import androidx.appcompat.app.AppCompatActivity;
 import com.google.android.material.textfield.TextInputLayout;
-import com.sully_vian.gitkeep.core.LogPaths;
 import com.sully_vian.gitkeep.core.Note;
 import com.sully_vian.gitkeep.core.NoteStore;
 import java.io.IOException;
@@ -251,13 +250,13 @@ public class NoteActivity extends AppCompatActivity {
             boolean exists = true;
             try {
                 note = store.read(path);
-                LOG.info("opened " + LogPaths.hash(path));
+                LOG.info("opened note " + path);
             } catch (NoSuchFileException e) {
                 Note renamed = readRenamed(path, renamedTo);
                 if (renamed != null) {
                     note = renamed;
                     path = note.path();
-                    LOG.info("opened " + LogPaths.hash(path) + ", renamed while away");
+                    LOG.info("opened note " + path + ", renamed while away");
                 } else if (mayBeMissing) {
                     note = new Note(path);
                     exists = false;
@@ -285,7 +284,7 @@ public class NoteActivity extends AppCompatActivity {
                 }
             });
         } catch (IOException | IllegalArgumentException e) {
-            LOG.log(Level.SEVERE, "note not read: " + LogPaths.hash(path), e);
+            LOG.log(Level.SEVERE, "note not read: " + path, e);
             runOnUiThread(() -> {
                 Toast.makeText(this, R.string.note_not_read, Toast.LENGTH_LONG).show();
                 finish();
@@ -335,7 +334,7 @@ public class NoteActivity extends AppCompatActivity {
                 ioWriteFailed = false;
             } catch (IOException e) {
                 ioWriteFailed = true;
-                LOG.log(Level.SEVERE, "note not saved: " + LogPaths.hash(path), e);
+                LOG.log(Level.SEVERE, "note not saved: " + path, e);
                 runOnUiThread(() -> Toast.makeText(this, R.string.note_not_saved, Toast.LENGTH_LONG).show());
             }
         });
@@ -449,14 +448,14 @@ public class NoteActivity extends AppCompatActivity {
                 try {
                     store.move(from, to);
                     ioPath = to;
-                    LOG.info("renamed " + LogPaths.hash(from) + " to " + LogPaths.hash(to));
+                    LOG.info("renamed " + from + " to " + to);
                     runOnUiThread(() -> renamed(from, to));
                     return;
                 } catch (FileAlreadyExistsException e) {
                     // taken between the check and the move
                     problem = NoteStore.NameProblem.TAKEN;
                 } catch (IOException e) {
-                    LOG.log(Level.SEVERE, "note not renamed: " + LogPaths.hash(from), e);
+                    LOG.log(Level.SEVERE, "note not renamed: " + from, e);
                     showLater(app, app.getString(R.string.note_not_renamed));
                     return;
                 }
