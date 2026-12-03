@@ -4,6 +4,18 @@
 
 A simple git-based note-taking app for Android, written in Java
 
+## Philosophy
+
+gitkeep follows the [suckless philosophy](https://suckless.org/philosophy/) and the [Unix philosophy](https://en.wikipedia.org/wiki/Unix_philosophy): do one thing, keep it simple, and measure progress in code removed as much as in code added. Android and Java make this harder, which is a reason to be strict, not lenient.
+
+- **Plain data.** A note is a file, its history is git. No database, no format, no metadata: any editor and any git client work on the same notes.
+- **The main thread, plus one for the network.** Files and git run where the UI runs; the user waits for them, which with this app's work is never long. A new thread needs a reason as strong as the network's (Android forbids network access on the main thread). Fewer threads means no races to guard against.
+- **One way to do each thing.** No setting for what the app can decide. Every option is code, tests and states that few people use.
+- **No dependency without a written reason,** like the one for JGit 5.13 below.
+- **Fail visibly, don't guard the improbable.** A clear error beats code that handles a case that almost never happens.
+- **Android as it is.** Platform widgets and lifecycle, no architecture frameworks (ViewModel, dependency injection, reactive streams) on top.
+- **Less code is better code.** A change that does the same with fewer lines is an improvement. A feature that doesn't fit these rules isn't added.
+
 ## Notes
 
 A note is a file, and the app works like a file system: nothing is read from a note's content, and nothing is added to it.
