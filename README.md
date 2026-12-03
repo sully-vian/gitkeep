@@ -112,3 +112,21 @@ On the first sync with a remote (or a new URL, which forgets the old one):
 - Remote empty: the phone's history is pushed.
 - Phone with only its setup commit: it takes the remote as it is, adds the setup files if missing, and pushes.
 - Files on both sides: the histories are merged (same paths joined), then pushed.
+
+## Code
+
+- **Java only,** no Kotlin; Gradle scripts in Groovy. Android Views with Material Components, no Jetpack Compose (it requires Kotlin). JGit for git, JUnit for tests. No Android Studio needed: `./gradlew` and `adb`, wrapped in the Makefile.
+- **No server anywhere in the app.** The only remote server is the git host.
+- **Logic in `core`,** plain Java with no `android.*` imports, tested on the JVM (`make test`): `NoteStore` (the notes folder), `GitRepo` and `GitDates` (JGit), `SyncManager` (commit, fetch, merge, push), `UnionMerge` (conflicts). The phone is slow to test on; the JVM is fast.
+- **`app` stays thin:** activities and adapters only call `core`.
+- **Fixtures** (`fixtures/`) are test notes of every kind, used by the JVM tests and copied into an empty notes folder by debug builds. A bug found with a kind of file gets a fixture.
+
+## Security
+
+- **Credentials** (the token, and an SSH key if ever added) are encrypted with the Android Keystore, never stored in plain preferences.
+- **Raw HTML in notes is never rendered.** If a preview ever uses a WebView, JavaScript stays disabled and no remote page is loaded.
+- **Links in notes** open in the external browser, never inside the app.
+
+## Planned work
+
+In the [GitHub issues](https://github.com/sully-vian/gitkeep/issues), grouped by [milestone](https://github.com/sully-vian/gitkeep/milestones).
