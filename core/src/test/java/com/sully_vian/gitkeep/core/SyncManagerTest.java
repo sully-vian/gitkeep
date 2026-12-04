@@ -245,8 +245,8 @@ class SyncManagerTest {
         write(b, "b.md", "b\n");
         assertOk(sync(a));
         assertOk(sync(b));
-        assertTrue(b.lastEdits().containsKey("a.md"));
-        assertTrue(b.lastEdits().containsKey("b.md"));
+        assertTrue(b.dates().containsKey("a.md"));
+        assertTrue(b.dates().containsKey("b.md"));
     }
 
     @Test
@@ -480,13 +480,15 @@ class SyncManagerTest {
         // b's edits committed and dates read before the sync (as the app does at
         // launch), then only the new commits: the merge and a's commit
         b.commit();
-        b.lastEdits();
+        b.dates();
         assertOk(sync(b));
         // the other side's delete doesn't make the kept notes lose their dates
-        assertTrue(b.lastEdits().containsKey("a.md"));
-        assertTrue(b.lastEdits().containsKey("b.md"));
+        assertTrue(b.dates().containsKey("a.md"));
+        assertTrue(b.dates().containsKey("b.md"));
+        // the same as a walk of the whole history
+        Files.delete(dir(b).resolve(".git").resolve(GitRepo.DATES_FILE));
         try (GitRepo reread = GitRepo.open(dir(b), TestGit.NAME, TestGit.EMAIL, clock)) {
-            assertEquals(b.lastEdits(), reread.lastEdits());
+            assertEquals(b.dates(), reread.dates());
         }
         assertEquals("kept\n", read(b, "a.md"));
         assertEquals("kept too\n", read(b, "b.md"));

@@ -15,6 +15,7 @@ import org.jspecify.annotations.Nullable;
 
 import com.google.android.material.snackbar.BaseTransientBottomBar;
 import com.google.android.material.snackbar.Snackbar;
+import com.sully_vian.gitkeep.core.GitRepo;
 import com.sully_vian.gitkeep.core.Note;
 import com.sully_vian.gitkeep.core.NoteStore;
 import com.sully_vian.gitkeep.core.SyncManager;
@@ -169,7 +170,11 @@ public class MainActivity extends AppCompatActivity {
      */
     private Map<String, Instant> lastEdits() {
         try {
-            return Notes.git(this).lastEdits();
+            GitRepo git = Notes.git(this);
+            // all on this thread, however many commits are new
+            git.updateDates(Runnable::run, Runnable::run, () -> {
+            });
+            return git.lastEdits();
         } catch (IOException | GitAPIException | RuntimeException e) {
             LOG.log(Level.SEVERE, "dates not read", e);
             return new HashMap<>();
