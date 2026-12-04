@@ -30,9 +30,6 @@ final class FixtureNotes {
      * The files are copied byte for byte, not through {@link NoteStore#write}:
      * some fixtures deliberately don't follow the writing rules.
      *
-     * <p>
-     * Blocking file I/O: call it on {@link Notes#IO}.
-     *
      * @return the number of fixtures copied
      */
     static int copyIfNoNotes(AssetManager assets, NoteStore store, Path notesDir) throws IOException {

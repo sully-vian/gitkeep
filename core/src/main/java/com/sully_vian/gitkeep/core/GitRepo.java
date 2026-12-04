@@ -112,8 +112,8 @@ public final class GitRepo implements AutoCloseable {
 
     private final Path dir;
     private final Git git;
-    private volatile String authorName;
-    private volatile String authorEmail;
+    private String authorName;
+    private String authorEmail;
     private final Clock clock;
 
     /** The dates as last read: replaced at the end of a long walk. */
