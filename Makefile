@@ -4,7 +4,7 @@ APP_ID = com.sully_vian.gitkeep
 CYAN = $(shell tput setaf 6 2>/dev/null)
 RESET = $(shell tput sgr0 2>/dev/null)
 
-.PHONY: help build test check install run logs logfile notes clean
+.PHONY: help build test check format install run logs logfile notes clean
 
 .DEFAULT_GOAL := help
 
@@ -17,8 +17,11 @@ build: ## Debug APK, no phone needed
 test: ## JVM unit tests (no phone needed)
 	$(GRADLEW) test --rerun
 
-check: ## Static analysis: null errors (NullAway), for every module
-	$(GRADLEW) :core:compileJava --rerun :core:compileTestJava --rerun :app:compileDebugJavaWithJavac --rerun
+check: ## Static analysis: null errors (NullAway) and formatting, for every module
+	$(GRADLEW) :core:compileJava --rerun :core:compileTestJava --rerun :app:compileDebugJavaWithJavac --rerun spotlessCheck
+
+format: ## Format the Java code and organize its imports (what check expects)
+	$(GRADLEW) spotlessApply
 
 install: ## Build and install the debug APK on the phone
 	$(GRADLEW) :app:installDebug

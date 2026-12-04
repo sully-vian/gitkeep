@@ -31,6 +31,10 @@ jobs:
       # caches Gradle downloads between runs, and checks the wrapper jar
       - uses: gradle/actions/setup-gradle@v6
 
+      # null errors and formatting
+      - name: Check
+        run: make check
+
       - name: Tests
         run: make test
 
