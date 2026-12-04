@@ -23,6 +23,7 @@ import java.util.concurrent.Executor;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
+
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectIdRef;
@@ -31,13 +32,13 @@ import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.RepositoryState;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.transport.RefSpec;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.jspecify.annotations.Nullable;
 
 /**
  * Two "phones", a and b, synced through a bare repository standing for the git
@@ -279,7 +280,7 @@ class SyncManagerTest {
         write(a, "a.md", "a2\n");
         write(b, "b.md", "b2\n");
         // network tasks: start of the network steps, fetch, push
-        int[] networkTasks = {0};
+        int[] networkTasks = { 0 };
         Executor network = task -> {
             networkTasks[0]++;
             if (networkTasks[0] == 3) {
@@ -323,7 +324,10 @@ class SyncManagerTest {
 
     // --- first connect
 
-    /** A remote made on a computer, with plain git: one note, on the given branch, no setup files. */
+    /**
+     * A remote made on a computer, with plain git: one note, on the given branch,
+     * no setup files.
+     */
     private SyncManager.Remote computerRemote(String name, String branch) throws Exception {
         Path bare = tmp.resolve(name + ".git");
         Git.init().setBare(true).setDirectory(bare.toFile()).setInitialBranch(branch).call().close();
@@ -419,7 +423,7 @@ class SyncManagerTest {
         assertOk(sync(a));
         assertOk(sync(b));
         assertOk(sync(a));
-        return new GitRepo[] {a, b};
+        return new GitRepo[] { a, b };
     }
 
     @Test
@@ -517,9 +521,9 @@ class SyncManagerTest {
         GitRepo[] phones = syncedPhones();
         GitRepo a = phones[0];
         GitRepo b = phones[1];
-        byte[] fromA = {(byte) 0x89, 'P', 'N', 'G', 0, 1, 'a'};
-        byte[] fromB = {(byte) 0x89, 'P', 'N', 'G', 0, 1, 'b'};
-        writeBytes(a, "photo.png", new byte[] {(byte) 0x89, 'P', 'N', 'G', 0, 0});
+        byte[] fromA = { (byte) 0x89, 'P', 'N', 'G', 0, 1, 'a' };
+        byte[] fromB = { (byte) 0x89, 'P', 'N', 'G', 0, 1, 'b' };
+        writeBytes(a, "photo.png", new byte[] { (byte) 0x89, 'P', 'N', 'G', 0, 0 });
         assertOk(sync(a));
         assertOk(sync(b));
         writeBytes(a, "photo.png", fromA);
@@ -542,7 +546,7 @@ class SyncManagerTest {
         write(a, "file", "x\n");
         assertOk(sync(a));
         assertOk(sync(b));
-        byte[] binary = {'y', 0, '\n'};
+        byte[] binary = { 'y', 0, '\n' };
         writeBytes(a, "file", binary);
         write(b, "file", "from b\n");
         assertOk(sync(a));

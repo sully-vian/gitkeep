@@ -9,6 +9,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+
 import org.eclipse.jgit.api.AddCommand;
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.api.errors.GitAPIException;
@@ -79,7 +80,8 @@ final class UnionMerge {
         AddCommand add = Git.wrap(repository).add();
         for (Map.Entry<String, @Nullable ObjectId[]> entry : stages.entrySet()) {
             String path = entry.getKey();
-            @Nullable ObjectId[] ids = entry.getValue();
+            @Nullable
+            ObjectId[] ids = entry.getValue();
             ObjectId base = ids[0];
             ObjectId ours = ids[1];
             ObjectId theirs = ids[2];

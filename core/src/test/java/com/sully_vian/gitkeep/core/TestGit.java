@@ -4,6 +4,7 @@ import java.io.File;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
+
 import org.eclipse.jgit.lib.Config;
 import org.eclipse.jgit.storage.file.FileBasedConfig;
 import org.eclipse.jgit.util.FS;
@@ -12,7 +13,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Git helpers shared by the tests: JGit without the machine's git configs (a
- * ~/.gitconfig with commit signing or autocrlf would change what the tests see),
+ * ~/.gitconfig with commit signing or autocrlf would change what the tests
+ * see),
  * and a fixed clock.
  */
 final class TestGit {

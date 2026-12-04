@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.stream.Stream;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -325,7 +326,8 @@ class NoteStoreTest {
         NoteStore store = new NoteStore(dir);
         assertEquals(NoteStore.NameProblem.EMPTY, store.checkName("", ""));
         assertEquals(NoteStore.NameProblem.SLASH, store.checkName("", "a/b"));
-        // refused before the folder is looked at: Path refuses it with an unchecked exception
+        // refused before the folder is looked at: Path refuses it with an unchecked
+        // exception
         assertEquals(NoteStore.NameProblem.NUL, store.checkName("", "a\0b"));
         assertEquals(NoteStore.NameProblem.NUL, store.checkName("work", "a\0b"));
         assertEquals(NoteStore.NameProblem.HIDDEN, store.checkName("", ".a"));

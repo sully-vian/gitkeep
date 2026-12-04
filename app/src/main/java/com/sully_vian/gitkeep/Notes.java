@@ -1,12 +1,5 @@
 package com.sully_vian.gitkeep;
 
-import android.content.Context;
-import android.net.ConnectivityManager;
-import android.net.Network;
-import android.net.NetworkCapabilities;
-import com.sully_vian.gitkeep.core.GitRepo;
-import com.sully_vian.gitkeep.core.NoteStore;
-import com.sully_vian.gitkeep.core.SyncManager;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Clock;
@@ -16,10 +9,23 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+
 import org.eclipse.jgit.api.errors.GitAPIException;
 import org.jspecify.annotations.Nullable;
 
-/** Where the notes live, their git repository, and the thread that reads and writes them. */
+import com.sully_vian.gitkeep.core.GitRepo;
+import com.sully_vian.gitkeep.core.NoteStore;
+import com.sully_vian.gitkeep.core.SyncManager;
+
+import android.content.Context;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+
+/**
+ * Where the notes live, their git repository, and the thread that reads and
+ * writes them.
+ */
 final class Notes {
 
     private static final Logger LOG = Logger.getLogger(Notes.class.getName());
@@ -38,7 +44,10 @@ final class Notes {
      */
     static final ExecutorService NETWORK = Executors.newSingleThreadExecutor();
 
-    /** Opened on first use, then kept for the whole process. Only used on {@link #IO}. */
+    /**
+     * Opened on first use, then kept for the whole process. Only used on
+     * {@link #IO}.
+     */
     private static @Nullable GitRepo git;
 
     /** Made with {@link #git} on first use. Only used on {@link #IO}. */

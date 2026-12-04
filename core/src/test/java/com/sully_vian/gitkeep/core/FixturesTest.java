@@ -6,10 +6,12 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+
 import org.junit.jupiter.api.Test;
 
 /**
- * Checks that the tests can reach the shared fixtures/ folder, and that it still
+ * Checks that the tests can reach the shared fixtures/ folder, and that it
+ * still
  * holds the kinds of files the other tests rely on.
  */
 class FixturesTest {

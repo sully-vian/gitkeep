@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -49,7 +50,6 @@ public final class NoteStore {
 
     /** A new note's file name: "20261117-143052". */
     private static final DateTimeFormatter NAME_FORMAT = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
-
 
     private final Path dir;
 
@@ -262,7 +262,9 @@ public final class NoteStore {
         NUL,
         /** A name starting with "." would make the note hidden. */
         HIDDEN,
-        /** More than the 255 bytes (UTF-8) a file name can have on Linux and Android. */
+        /**
+         * More than the 255 bytes (UTF-8) a file name can have on Linux and Android.
+         */
         TOO_LONG,
         /** Another file or folder of the same folder has this name (case-sensitive). */
         TAKEN
@@ -290,7 +292,9 @@ public final class NoteStore {
                 : null;
     }
 
-    /** The rules that don't depend on the folder; null when the name follows them. */
+    /**
+     * The rules that don't depend on the folder; null when the name follows them.
+     */
     static @Nullable NameProblem checkName(String name) {
         if (name.isEmpty()) {
             return NameProblem.EMPTY;
@@ -355,8 +359,8 @@ public final class NoteStore {
         Path targetFolder = Objects.requireNonNull(target.getParent());
         // the highest folder this move creates, to remove only those on failure
         Path created = null;
-        for (Path f = targetFolder; !f.equals(dir) && !Files.exists(f, LinkOption.NOFOLLOW_LINKS);
-                f = Objects.requireNonNull(f.getParent())) {
+        for (Path f = targetFolder; !f.equals(dir)
+                && !Files.exists(f, LinkOption.NOFOLLOW_LINKS); f = Objects.requireNonNull(f.getParent())) {
             created = f;
         }
         Files.createDirectories(targetFolder);

@@ -1,19 +1,5 @@
 package com.sully_vian.gitkeep;
 
-import android.content.Intent;
-import android.os.Bundle;
-import android.view.Menu;
-import android.view.MenuItem;
-import android.widget.Toast;
-import androidx.appcompat.app.ActionBar;
-import androidx.appcompat.app.AppCompatActivity;
-import androidx.recyclerview.widget.ItemTouchHelper;
-import androidx.recyclerview.widget.RecyclerView;
-import com.google.android.material.snackbar.BaseTransientBottomBar;
-import com.google.android.material.snackbar.Snackbar;
-import com.sully_vian.gitkeep.core.Note;
-import com.sully_vian.gitkeep.core.NoteStore;
-import com.sully_vian.gitkeep.core.SyncManager;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -23,8 +9,25 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+
 import org.eclipse.jgit.api.errors.GitAPIException;
 import org.jspecify.annotations.Nullable;
+
+import com.google.android.material.snackbar.BaseTransientBottomBar;
+import com.google.android.material.snackbar.Snackbar;
+import com.sully_vian.gitkeep.core.Note;
+import com.sully_vian.gitkeep.core.NoteStore;
+import com.sully_vian.gitkeep.core.SyncManager;
+
+import android.content.Intent;
+import android.os.Bundle;
+import android.view.Menu;
+import android.view.MenuItem;
+import android.widget.Toast;
+import androidx.appcompat.app.ActionBar;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.recyclerview.widget.ItemTouchHelper;
+import androidx.recyclerview.widget.RecyclerView;
 
 /**
  * The note list: notes never committed on top, then the last edited first.
@@ -45,16 +48,26 @@ public class MainActivity extends AppCompatActivity {
 
     private final NoteAdapter adapter = new NoteAdapter(this::openNote, this::deleteWithUndo);
 
-    /** The paths of the notes as last listed, sorted. Only used on the main thread. */
+    /**
+     * The paths of the notes as last listed, sorted. Only used on the main thread.
+     */
     private List<String> notes = new ArrayList<>();
 
-    /** When each note was last committed, by path, as last read. Only used on the main thread. */
+    /**
+     * When each note was last committed, by path, as last read. Only used on the
+     * main thread.
+     */
     private Map<String, Instant> lastEdits = new HashMap<>();
 
-    /** Whether a sync started from this screen is running. Only used on the main thread. */
+    /**
+     * Whether a sync started from this screen is running. Only used on the main
+     * thread.
+     */
     private boolean syncing;
 
-    /** Swiped away, but still on disk: "Undo" is showing. Null when there's none. */
+    /**
+     * Swiped away, but still on disk: "Undo" is showing. Null when there's none.
+     */
     private @Nullable String pendingDelete;
 
     /** The message offering to undo {@link #pendingDelete}; null with it. */
@@ -268,7 +281,10 @@ public class MainActivity extends AppCompatActivity {
         followSync(Notes.sync(this, remote));
     }
 
-    /** Shows "Syncing…" until the sync ends, then its result, and the notes it brought. */
+    /**
+     * Shows "Syncing…" until the sync ends, then its result, and the notes it
+     * brought.
+     */
     private void followSync(CompletableFuture<SyncManager.Result> sync) {
         syncing = true;
         showSyncStatus();

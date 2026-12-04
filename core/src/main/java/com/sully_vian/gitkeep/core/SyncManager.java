@@ -18,6 +18,7 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.api.MergeCommand;
 import org.eclipse.jgit.api.MergeResult;
@@ -51,7 +52,8 @@ import org.jspecify.annotations.Nullable;
  * merge never runs while a note is being written.
  *
  * <p>
- * One sync at a time: a sync asked while one runs gets the running one's result.
+ * One sync at a time: a sync asked while one runs gets the running one's
+ * result.
  *
  * <p>
  * Logs name the remote's host only, never the token.
@@ -88,14 +90,14 @@ public final class SyncManager {
     }
 
     /**
-     * @param outcome   how it ended
-     * @param changed   whether the files of the notes folder changed (the list
-     *                  should be reloaded)
-     * @param pulled    how many of the remote's commits the phone didn't have
-     * @param pushed    how many of the phone's commits the remote didn't have,
-     *                  a merge commit included
-     * @param detail    a short explanation, for {@link Outcome#ERROR}; never
-     *                  holds the token
+     * @param outcome how it ended
+     * @param changed whether the files of the notes folder changed (the list
+     *                should be reloaded)
+     * @param pulled  how many of the remote's commits the phone didn't have
+     * @param pushed  how many of the phone's commits the remote didn't have,
+     *                a merge commit included
+     * @param detail  a short explanation, for {@link Outcome#ERROR}; never
+     *                holds the token
      */
     public record Result(Outcome outcome, boolean changed, int pulled, int pushed, String detail) {
 
@@ -121,7 +123,10 @@ public final class SyncManager {
         }
     }
 
-    /** What the fetch step leaves for the merge step: the remote's default branch, null when it has none. */
+    /**
+     * What the fetch step leaves for the merge step: the remote's default branch,
+     * null when it has none.
+     */
     private record Fetched(@Nullable String defaultBranch) {
     }
 
@@ -291,7 +296,8 @@ public final class SyncManager {
                             + ", this side's: " + decisions.keptOurs());
                 } else if (status != MergeResult.MergeStatus.ALREADY_UP_TO_DATE) {
                     undoMerge(repository);
-                    throw new SyncFailure(Result.of(Outcome.ERROR, "merge " + status.toString().toLowerCase(Locale.ROOT)));
+                    throw new SyncFailure(
+                            Result.of(Outcome.ERROR, "merge " + status.toString().toLowerCase(Locale.ROOT)));
                 }
             }
             if (firstConnect) {
@@ -308,7 +314,9 @@ public final class SyncManager {
         }
     }
 
-    /** How many commits from tip aren't in since (all of them when since is null). */
+    /**
+     * How many commits from tip aren't in since (all of them when since is null).
+     */
     private static int count(Repository repository, ObjectId tip, @Nullable ObjectId since) throws IOException {
         try (RevWalk walk = new RevWalk(repository)) {
             walk.markStart(walk.parseCommit(tip));
@@ -433,7 +441,9 @@ public final class SyncManager {
         config.save();
     }
 
-    /** Deletes the remote-tracking branches and upstream settings of the old remote. */
+    /**
+     * Deletes the remote-tracking branches and upstream settings of the old remote.
+     */
     private static void forgetRemote(Repository repository) throws IOException {
         for (Ref ref : repository.getRefDatabase().getRefsByPrefix(TRACKING_PREFIX)) {
             RefUpdate delete = repository.updateRef(ref.getName());
@@ -482,7 +492,7 @@ public final class SyncManager {
             }
         }
         List<String> candidates = atHead.isEmpty() ? branches : atHead;
-        for (String preferred : new String[] {"main", "master"}) {
+        for (String preferred : new String[] { "main", "master" }) {
             if (candidates.contains(preferred)) {
                 return preferred;
             }
@@ -504,7 +514,10 @@ public final class SyncManager {
         return branch;
     }
 
-    /** Where the remote's branch was at the last fetch or push; null when never seen. */
+    /**
+     * Where the remote's branch was at the last fetch or push; null when never
+     * seen.
+     */
     static @Nullable ObjectId trackingId(Repository repository, String branch) throws IOException {
         Ref ref = repository.exactRef(trackingRef(branch));
         return ref == null ? null : ref.getObjectId();

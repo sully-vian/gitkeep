@@ -65,12 +65,17 @@ public record Note(String path, String content, boolean readOnly) {
         return new Note(path, content, readOnly);
     }
 
-    /** The file name, extension included: "Standup.md" for "work/meetings/Standup.md". */
+    /**
+     * The file name, extension included: "Standup.md" for
+     * "work/meetings/Standup.md".
+     */
     public String name() {
         return name(path);
     }
 
-    /** The folder: "work/meetings" for "work/meetings/Standup.md"; "" at the root. */
+    /**
+     * The folder: "work/meetings" for "work/meetings/Standup.md"; "" at the root.
+     */
     public String tag() {
         return tag(path);
     }

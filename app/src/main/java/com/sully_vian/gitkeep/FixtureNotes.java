@@ -1,11 +1,13 @@
 package com.sully_vian.gitkeep;
 
-import android.content.res.AssetManager;
-import com.sully_vian.gitkeep.core.NoteStore;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+
+import com.sully_vian.gitkeep.core.NoteStore;
+
+import android.content.res.AssetManager;
 
 /**
  * Sample notes for development: debug builds bundle the repository's fixtures,

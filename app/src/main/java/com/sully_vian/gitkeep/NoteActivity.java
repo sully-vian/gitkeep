@@ -1,5 +1,18 @@
 package com.sully_vian.gitkeep;
 
+import java.io.IOException;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.NoSuchFileException;
+import java.time.OffsetDateTime;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
+import org.jspecify.annotations.Nullable;
+
+import com.google.android.material.textfield.TextInputLayout;
+import com.sully_vian.gitkeep.core.Note;
+import com.sully_vian.gitkeep.core.NoteStore;
+
 import android.content.Context;
 import android.os.Bundle;
 import android.os.Handler;
@@ -10,16 +23,6 @@ import android.widget.EditText;
 import android.widget.Toast;
 import androidx.annotation.StringRes;
 import androidx.appcompat.app.AppCompatActivity;
-import com.google.android.material.textfield.TextInputLayout;
-import com.sully_vian.gitkeep.core.Note;
-import com.sully_vian.gitkeep.core.NoteStore;
-import java.io.IOException;
-import java.nio.file.FileAlreadyExistsException;
-import java.nio.file.NoSuchFileException;
-import java.time.OffsetDateTime;
-import java.util.logging.Level;
-import java.util.logging.Logger;
-import org.jspecify.annotations.Nullable;
 
 /**
  * The note editor: the note's name, and its whole content. The content saves by
@@ -86,10 +89,16 @@ public class NoteActivity extends AppCompatActivity {
      */
     private @Nullable String ioPath;
 
-    /** Whether the file exists: false for a new note until a write succeeds. Only used on the I/O thread. */
+    /**
+     * Whether the file exists: false for a new note until a write succeeds. Only
+     * used on the I/O thread.
+     */
     private boolean ioWritten;
 
-    /** Whether the last write failed (its message is shown). Only used on the I/O thread. */
+    /**
+     * Whether the last write failed (its message is shown). Only used on the I/O
+     * thread.
+     */
     private boolean ioWriteFailed;
 
     @Override
@@ -372,7 +381,9 @@ public class NoteActivity extends AppCompatActivity {
         });
     }
 
-    /** Below the name: the note's folder ("In work/meetings"), nothing at the root. */
+    /**
+     * Below the name: the note's folder ("In work/meetings"), nothing at the root.
+     */
     private void showFolder() {
         nameLayout.setError(null);
         nameLayout.setErrorEnabled(false);
@@ -465,7 +476,10 @@ public class NoteActivity extends AppCompatActivity {
         });
     }
 
-    /** On the main thread, after a rename: the note's new path, for the next visit and a rotation. */
+    /**
+     * On the main thread, after a rename: the note's new path, for the next visit
+     * and a rotation.
+     */
     private void renamed(String from, String to) {
         Note note = saved;
         if (note != null && note.path().equals(from)) {

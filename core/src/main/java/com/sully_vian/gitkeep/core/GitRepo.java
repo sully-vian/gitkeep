@@ -18,6 +18,7 @@ import java.util.Set;
 import java.util.TimeZone;
 import java.util.TreeSet;
 import java.util.logging.Logger;
+
 import org.eclipse.jgit.api.AddCommand;
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.api.RmCommand;
@@ -197,7 +198,8 @@ public final class GitRepo implements AutoCloseable {
      * Writes {@value #ATTRIBUTES} and {@value #IGNORE} when they're missing, e.g.
      * after taking a remote's files that don't have them, and adds the app's
      * lines to one without them, e.g. one written before the union line existed,
-     * or a {@value #IGNORE} that ignored temp files at the root only. The rest of an existing file is left as it is. Not
+     * or a {@value #IGNORE} that ignored temp files at the root only. The rest of
+     * an existing file is left as it is. Not
      * committed.
      *
      * @return the names of the files written or changed
@@ -416,7 +418,9 @@ public final class GitRepo implements AutoCloseable {
         return message.append('\n').toString();
     }
 
-    /** @return the count of the first part: firstCount, or count for the first one */
+    /**
+     * @return the count of the first part: firstCount, or count for the first one
+     */
     private static int addPart(List<String> parts, String verb, int count, int firstCount) {
         if (count == 0) {
             return firstCount;

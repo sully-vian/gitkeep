@@ -1,5 +1,12 @@
 package com.sully_vian.gitkeep;
 
+import java.io.IOException;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
+import org.eclipse.jgit.api.errors.GitAPIException;
+import org.jspecify.annotations.Nullable;
+
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Bundle;
@@ -9,13 +16,11 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.preference.EditTextPreference;
 import androidx.preference.PreferenceDataStore;
 import androidx.preference.PreferenceFragmentCompat;
-import java.io.IOException;
-import java.util.logging.Level;
-import java.util.logging.Logger;
-import org.eclipse.jgit.api.errors.GitAPIException;
-import org.jspecify.annotations.Nullable;
 
-/** The settings: the remote repository and its credentials, and the author of the commits. */
+/**
+ * The settings: the remote repository and its credentials, and the author of
+ * the commits.
+ */
 public class SettingsActivity extends AppCompatActivity {
 
     private static final Logger LOG = Logger.getLogger(SettingsActivity.class.getName());

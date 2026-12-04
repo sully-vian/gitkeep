@@ -1,5 +1,10 @@
 package com.sully_vian.gitkeep;
 
+import java.time.Instant;
+import java.util.function.Consumer;
+
+import com.sully_vian.gitkeep.core.Note;
+
 import android.content.res.ColorStateList;
 import android.text.format.DateUtils;
 import android.view.LayoutInflater;
@@ -11,9 +16,6 @@ import androidx.core.view.ViewCompat;
 import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.ListAdapter;
 import androidx.recyclerview.widget.RecyclerView;
-import com.sully_vian.gitkeep.core.Note;
-import java.time.Instant;
-import java.util.function.Consumer;
 
 /**
  * Rows of the note list: each note's name, then its tag and when it was last
@@ -27,7 +29,8 @@ final class NoteAdapter extends ListAdapter<NoteRow, NoteAdapter.Row> {
 
     /**
      * @param onClick  called with the tapped note's path
-     * @param onDelete called with the path of the note to delete, when chosen from a screen
+     * @param onDelete called with the path of the note to delete, when chosen from
+     *                 a screen
      *                 reader's actions (swiping is hard to do with one)
      */
     NoteAdapter(Consumer<String> onClick, Consumer<String> onDelete) {
@@ -61,7 +64,10 @@ final class NoteAdapter extends ListAdapter<NoteRow, NoteAdapter.Row> {
         return row;
     }
 
-    /** Calls the action with the note the row shows now: rows are reused for other notes. */
+    /**
+     * Calls the action with the note the row shows now: rows are reused for other
+     * notes.
+     */
     private void withNote(Row row, Consumer<String> action) {
         int position = row.getBindingAdapterPosition();
         if (position != RecyclerView.NO_POSITION) {

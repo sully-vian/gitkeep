@@ -1,14 +1,17 @@
 package com.sully_vian.gitkeep;
 
+import org.jspecify.annotations.Nullable;
+
+import com.sully_vian.gitkeep.core.SyncManager;
+
 import android.content.Context;
 import android.content.SharedPreferences;
 import androidx.preference.PreferenceManager;
-import com.sully_vian.gitkeep.core.SyncManager;
-import org.jspecify.annotations.Nullable;
 
 /**
  * What the settings screen saves. Everything but the token is in the default
- * preferences, in clear: none of it is secret. The token is in {@link TokenStore}.
+ * preferences, in clear: none of it is secret. The token is in
+ * {@link TokenStore}.
  */
 final class Settings {
 

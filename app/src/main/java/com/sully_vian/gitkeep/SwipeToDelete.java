@@ -1,5 +1,9 @@
 package com.sully_vian.gitkeep;
 
+import java.util.function.IntConsumer;
+
+import com.google.android.material.color.MaterialColors;
+
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -9,8 +13,6 @@ import androidx.annotation.NonNull;
 import androidx.appcompat.content.res.AppCompatResources;
 import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.RecyclerView;
-import com.google.android.material.color.MaterialColors;
-import java.util.function.IntConsumer;
 
 /**
  * Swiping a row of the note list left or right deletes it. A colored background

@@ -22,7 +22,10 @@ final class TestFiles {
         return Path.of(dir);
     }
 
-    /** Every file of the fixtures, at any depth, by path with "/", sorted as the note list is. */
+    /**
+     * Every file of the fixtures, at any depth, by path with "/", sorted as the
+     * note list is.
+     */
     static List<String> fixturePaths() throws IOException {
         Path dir = fixturesDir();
         try (Stream<Path> files = Files.walk(dir)) {

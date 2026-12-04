@@ -1,6 +1,5 @@
 package com.sully_vian.gitkeep;
 
-import android.content.Context;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -14,7 +13,10 @@ import java.util.logging.Formatter;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
+
 import org.jspecify.annotations.Nullable;
+
+import android.content.Context;
 
 /**
  * The app's log file, for troubleshooting: everything logged with
@@ -74,7 +76,10 @@ final class Logs {
 
     /**
      * One line per event, then the stack trace if any:
-     * "2026-11-24 01:45:05.203 INFO    NoteStore  listed 12 notes (0 skipped)".
+     *
+     * <pre>
+     * 2026-11-24 01:45:05.203 INFO    NoteStore  listed 12 notes (0 skipped)
+     * </pre>
      */
     private static final class LineFormatter extends Formatter {
 
@@ -95,7 +100,10 @@ final class Logs {
                     + trace(record.getThrown());
         }
 
-        /** The logger's last name: "NoteStore" for "com.sully_vian.gitkeep.core.NoteStore". */
+        /**
+         * The logger's last name: "NoteStore" for
+         * "com.sully_vian.gitkeep.core.NoteStore".
+         */
         private static String source(LogRecord record) {
             String logger = record.getLoggerName();
             return logger == null ? "" : logger.substring(logger.lastIndexOf('.') + 1);

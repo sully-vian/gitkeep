@@ -1,9 +1,10 @@
 package com.sully_vian.gitkeep;
 
+import com.sully_vian.gitkeep.core.SyncManager;
+
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.text.format.DateUtils;
-import com.sully_vian.gitkeep.core.SyncManager;
 
 /**
  * How the last sync ended, kept across restarts, and the status line that tells

@@ -1,20 +1,23 @@
 package com.sully_vian.gitkeep;
 
-import android.content.Context;
-import android.content.SharedPreferences;
-import android.security.keystore.KeyGenParameterSpec;
-import android.security.keystore.KeyProperties;
-import android.util.Base64;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
+
 import org.jspecify.annotations.Nullable;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+import android.util.Base64;
 
 /**
  * The access token of the git host, encrypted with a key of the Android
@@ -34,7 +37,9 @@ final class TokenStore {
     private static final String TRANSFORMATION = "AES/GCM/NoPadding";
     private static final int TAG_BITS = 128;
 
-    /** Not the default preferences: nothing here is shown by the settings screen. */
+    /**
+     * Not the default preferences: nothing here is shown by the settings screen.
+     */
     private static final String FILE = "secrets";
     private static final String KEY_IV = "token_iv";
     private static final String KEY_TOKEN = "token";
