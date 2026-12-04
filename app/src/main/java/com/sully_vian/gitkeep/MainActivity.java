@@ -67,6 +67,12 @@ public class MainActivity extends AppCompatActivity {
     private boolean syncing;
 
     /**
+     * Whether the next {@link #showNotes} scrolls to the top, once the list is
+     * redrawn. Only used on the main thread.
+     */
+    private boolean scrollToTop;
+
+    /**
      * Swiped away, but still on disk: "Undo" is showing. Null when there's none.
      */
     private @Nullable String pendingDelete;
@@ -171,8 +177,16 @@ public class MainActivity extends AppCompatActivity {
     private Map<String, Instant> lastEdits() {
         try {
             GitRepo git = Notes.git(this);
-            // all on this thread, however many commits are new
-            git.updateDates(Runnable::run, Runnable::run, () -> {
+            // many new commits are read on the network thread, then the list
+            // reloads with their dates
+            NoteStore store = Notes.store(this);
+            git.updateDates(Notes.NETWORK, Notes.IO, () -> {
+                if (!isDestroyed()) {
+                    // the notes may all have moved: without it, the list would
+                    // stay on rows that went down
+                    scrollToTop = true;
+                    loadNotes(store);
+                }
             });
             return git.lastEdits();
         } catch (IOException | GitAPIException | RuntimeException e) {
@@ -190,7 +204,13 @@ public class MainActivity extends AppCompatActivity {
                 shown.add(new NoteRow(path, lastEdits.get(path)));
             }
         }
-        adapter.submitList(shown);
+        if (scrollToTop) {
+            scrollToTop = false;
+            RecyclerView list = findViewById(R.id.notes);
+            adapter.submitList(shown, () -> list.scrollToPosition(0));
+        } else {
+            adapter.submitList(shown);
+        }
     }
 
     /** Takes the note off the list and offers to undo. Nothing is deleted yet. */

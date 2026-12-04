@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.logging.Level;
@@ -21,6 +22,8 @@ import android.content.Context;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
+import android.os.Handler;
+import android.os.Looper;
 
 /**
  * Where the notes live, their git repository, and the thread that reads and
@@ -31,16 +34,16 @@ final class Notes {
     private static final Logger LOG = Logger.getLogger(Notes.class.getName());
 
     /**
-     * Every file read or write of the app, git included, off the main thread. A
-     * single thread for the whole app: tasks run one at a time, in the order they
-     * were given, even across activities (a note saved when leaving the editor is
-     * written and committed before the list reloads).
+     * Every file read or write of the app, git included: posted to the main
+     * thread. Tasks run one at a time, in the order they were given, even across
+     * activities (a note saved when leaving the editor is written and committed
+     * before the list reloads).
      */
-    static final ExecutorService IO = Executors.newSingleThreadExecutor();
+    static final Executor IO = new Handler(Looper.getMainLooper())::post;
 
     /**
-     * The network calls of a sync (fetch, push), so that saving notes on
-     * {@link #IO} never waits for the network.
+     * The network calls of a sync (fetch, push), and long walks of the history
+     * for the dates: the only work off the main thread.
      */
     static final ExecutorService NETWORK = Executors.newSingleThreadExecutor();
 

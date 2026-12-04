@@ -176,6 +176,7 @@ public final class GitRepo implements AutoCloseable {
             repo.removeStaleLock(gitDir);
             repo.undoUnfinishedMerge();
             repo.turnOffGc();
+            repo.writeAuthor();
             List<String> written = repo.writeMissingSetupFiles();
             if (created) {
                 repo.commitFiles(SETUP_MESSAGE, written, new ArrayList<>());
@@ -210,6 +211,25 @@ public final class GitRepo implements AutoCloseable {
             SyncManager.undoMerge(git.getRepository());
             LOG.warning("undid a merge left unfinished");
         }
+    }
+
+    /**
+     * The app's author also goes to the repository's config, where JGit looks
+     * for the name in the branch's log (reflog) of each commit, merge or reset.
+     * Without it, JGit makes up an email from the phone's host name: a network
+     * lookup, which Android refuses on the main thread, and the commit fails.
+     */
+    private void writeAuthor() throws IOException {
+        StoredConfig config = git.getRepository().getConfig();
+        if (authorName.equals(config.getString(ConfigConstants.CONFIG_USER_SECTION, null,
+                ConfigConstants.CONFIG_KEY_NAME))
+                && authorEmail.equals(config.getString(ConfigConstants.CONFIG_USER_SECTION, null,
+                        ConfigConstants.CONFIG_KEY_EMAIL))) {
+            return;
+        }
+        config.setString(ConfigConstants.CONFIG_USER_SECTION, null, ConfigConstants.CONFIG_KEY_NAME, authorName);
+        config.setString(ConfigConstants.CONFIG_USER_SECTION, null, ConfigConstants.CONFIG_KEY_EMAIL, authorEmail);
+        config.save();
     }
 
     private void turnOffGc() throws IOException {
@@ -578,9 +598,10 @@ public final class GitRepo implements AutoCloseable {
      * Sets the author and committer of the next commits, e.g. after a change in
      * the settings.
      */
-    public void setAuthor(String name, String email) {
+    public void setAuthor(String name, String email) throws IOException {
         authorName = name;
         authorEmail = email;
+        writeAuthor();
     }
 
     /** The app's author, now. */
