@@ -9,7 +9,7 @@ A simple git-based note-taking app for Android, written in Java
 gitkeep follows the [suckless philosophy](https://suckless.org/philosophy/) and the [Unix philosophy](https://en.wikipedia.org/wiki/Unix_philosophy): do one thing, keep it simple, and measure progress in code removed as much as in code added. Android and Java make this harder, which is a reason to be strict, not lenient.
 
 - **Plain data.** A note is a file, its history is git. No database, no format, no metadata: any editor and any git client work on the same notes.
-- **The main thread, plus one for the network.** Files and git run where the UI runs; the user waits for them, which with this app's work is never long. A new thread needs a reason as strong as the network's (Android forbids network access on the main thread). Fewer threads means no races to guard against.
+- **The main thread, plus one for the network.** Files and git run where the UI runs; the user waits for them, which with this app's work is never long (on the phone: opening the repository 50–65 ms, a commit 60–105 ms). The other thread does the network (Android forbids it on the main thread) and the one other task that grows with use, reading a long history for the dates. A new thread needs a reason as strong as these. Fewer threads means no races to guard against.
 - **One way to do each thing.** No setting for what the app can decide. Every option is code, tests and states that few people use.
 - **No dependency without a written reason,** like the one for JGit 5.13 below.
 - **Fail visibly, don't guard the improbable.** A clear error beats code that handles a case that almost never happens.
@@ -25,13 +25,13 @@ A note is a file, and the app works like a file system: nothing is read from a n
 - **Identity:** the path. Two notes can share a name in different folders, never in the same one. Renaming a note or changing its tag moves the file.
 - **Hidden files aren't notes:** a name starting with `.`, or anything inside a folder whose name does (`.git`, `.gitattributes`, temp files).
 - **Content:** the whole file, as UTF-8, written exactly as typed. A YAML header or `#tags` are just text. A file that isn't valid UTF-8 (an image…) opens read-only, so that saving can't lose what a text field can't hold.
-- **Dates** come from git: the last edit is the time of the last commit changing the file, the creation the time of the commit that added it, following renames. A note never committed has no date.
+- **Dates** come from git: the last edit is the time of the last commit changing the file, the creation the time of the commit that added it, following renames. A note never committed has no date. Reading them walks the history, which grows with use (about 800 ms for 350 commits on the phone), so they're saved in `.git/gitkeep-dates` with the commit they're up to: a start reads that file, and only the commits since are walked. Up to 20 new commits (the app's own, a merge) are read at once; more (a long sync, no saved dates) are read on the network thread, the list showing meanwhile with the dates it has.
 
 A name is refused when it is empty, contains `/` or a null character, starts with `.`, is longer than 255 bytes (the file system's limit), or is taken in its folder by a note or a folder (case-sensitive, as on Linux: the repository is meant for Linux, Android and WSL). A refused name is never used, nor changed into another: the note keeps its name. A new note is first named after its creation time, `YYYYMMDD-HHMMSS`, and is refused if that name is taken.
 
 Two devices can still create the same path before they sync; their merge joins the two files (see "Conflicts").
 
-The list shows each note's name, tag and last edit, last edited first, with notes never committed on top. The editor shows the name, checked while typed, and the whole file; the note is renamed when the editor is left, unless the name is refused: it then keeps its name, and a message says so. A new note left empty isn't created, even with a name typed; a message says so too.
+The list shows each note's name, tag and last edit, last edited first, with notes never committed on top. The editor shows the name, checked while typed, and the whole file; the note is renamed when the editor is left (closed, home, another app, but not a rotation), unless the name is refused: it then keeps its name, a message says so, and the field shows the name again. A new note left empty isn't created, even with a name typed; a message says so too.
 
 In the app, a note is a `Note(path, content, readOnly)`, with `name()` and `tag()` taken from the path. `NoteStore` lists, reads, writes, moves and deletes notes. Listing reads no file, since a repository may hold large photos or PDFs: a note's content is read when it's opened. A write goes through a temp file renamed over the note, so a crash never leaves half a note.
 
@@ -57,7 +57,8 @@ Each time the repository is opened, also one cloned or made by hand:
 
 - automatic garbage collection is turned off (`gc.auto = 0`), see above;
 - a missing `.gitattributes` or `.gitignore` is written back, and one without a line above gets it added, after the user's own lines; this is committed with the next commit;
-- a `.git/index.lock` is deleted. The app is the only program writing to the repository, from a single thread, so a lock found then was left by a commit killed halfway, and would make every later commit fail.
+- a `.git/index.lock` is deleted. The app is the only program writing to the repository, from a single thread, so a lock found then was left by a commit killed halfway, and would make every later commit fail;
+- the author of the settings is written to the repository's config (`user.name`, `user.email`). JGit looks there for the name it writes in the branch's log; without it, it makes one up from the phone's host name, a network lookup that Android refuses on the main thread, and the commit fails.
 
 ### Commits
 
@@ -82,7 +83,7 @@ Rename todo.txt to work/todo.txt
 3. merge its branch: a fast-forward when the phone has nothing new, else a merge commit (see "Conflicts");
 4. push when ahead. If another device pushed meanwhile, fetch, merge and push once more.
 
-Fetch and push run on their own thread; commit and merge run on the thread that saves notes, so saving never waits for the network. One sync at a time.
+Fetch and push run on the network thread; commit and merge run on the main thread, where notes are saved, so saving never waits for the network. One sync at a time.
 
 A sync ends as done, offline, credentials refused, or an error with a short reason. Credentials in the URL (`https://user:token@…`) are refused, since they'd be stored in clear in the repository's config. Logs name the host, never the token.
 

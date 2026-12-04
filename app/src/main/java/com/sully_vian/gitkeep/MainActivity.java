@@ -15,8 +15,8 @@ import org.jspecify.annotations.Nullable;
 
 import com.google.android.material.snackbar.BaseTransientBottomBar;
 import com.google.android.material.snackbar.Snackbar;
+import com.sully_vian.gitkeep.core.GitRepo;
 import com.sully_vian.gitkeep.core.Note;
-import com.sully_vian.gitkeep.core.NoteStore;
 import com.sully_vian.gitkeep.core.SyncManager;
 
 import android.content.Intent;
@@ -26,6 +26,7 @@ import android.view.MenuItem;
 import android.widget.Toast;
 import androidx.appcompat.app.ActionBar;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -48,21 +49,13 @@ public class MainActivity extends AppCompatActivity {
 
     private final NoteAdapter adapter = new NoteAdapter(this::openNote, this::deleteWithUndo);
 
-    /**
-     * The paths of the notes as last listed, sorted. Only used on the main thread.
-     */
+    /** The paths of the notes as last listed, sorted. */
     private List<String> notes = new ArrayList<>();
 
-    /**
-     * When each note was last committed, by path, as last read. Only used on the
-     * main thread.
-     */
+    /** When each note was last committed, by path, as last read. */
     private Map<String, Instant> lastEdits = new HashMap<>();
 
-    /**
-     * Whether a sync started from this screen is running. Only used on the main
-     * thread.
-     */
+    /** Whether a sync started from this screen is running. */
     private boolean syncing;
 
     /**
@@ -104,33 +97,28 @@ public class MainActivity extends AppCompatActivity {
         findViewById(R.id.new_note).setOnClickListener(
                 v -> startActivity(new Intent(this, NoteActivity.class)));
 
-        NoteStore store = Notes.store(this);
-        Notes.IO.execute(() -> {
-            try {
-                int copied = FixtureNotes.copyIfNoNotes(getAssets(), store, Notes.dir(this));
-                if (copied > 0) {
-                    LOG.info("fixtures copied: " + copied);
-                }
-            } catch (IOException e) {
-                LOG.log(Level.SEVERE, "fixtures not copied", e);
+        try {
+            int copied = FixtureNotes.copyIfNoNotes(getAssets(), Notes.store(this), Notes.dir(this));
+            if (copied > 0) {
+                LOG.info("fixtures copied: " + copied);
             }
-            // the fixtures, and anything left uncommitted (a crash, notes from before git)
-            Notes.commit(this);
-        });
+        } catch (IOException e) {
+            LOG.log(Level.SEVERE, "fixtures not copied", e);
+        }
+        // the fixtures, and anything left uncommitted (a crash, notes from before git)
+        Notes.commit(this);
     }
 
     /**
-     * Reloads the list each time it's back in front, e.g. after editing a note.
-     * onResume rather than onStart: an editor that closes at once (a note that
-     * can't be read) never fully hides the list, and onStart wouldn't run. Same
-     * I/O thread as the rest: runs after the fixtures are copied, and after the
-     * editor's last save.
+     * Reloads the list each time it's back in front, e.g. after editing a note:
+     * the editor has saved, renamed and committed before. onResume rather than
+     * onStart: an editor that closes at once (a note that can't be read) never
+     * fully hides the list, and onStart wouldn't run.
      */
     @Override
     protected void onResume() {
         super.onResume();
-        NoteStore store = Notes.store(this);
-        Notes.IO.execute(() -> loadNotes(store));
+        loadNotes(false);
         // a sync started before a rotation, or still running from earlier
         CompletableFuture<SyncManager.Result> running = Notes.runningSync();
         if (running != null) {
@@ -146,38 +134,56 @@ public class MainActivity extends AppCompatActivity {
         commitDelete();
     }
 
-    /** Runs on the I/O thread; the list is updated on the main thread. */
-    private void loadNotes(NoteStore store) {
+    /**
+     * Lists the notes and shows them, with the dates known now.
+     *
+     * @param toTop whether to scroll to the top once shown
+     */
+    private void loadNotes(boolean toTop) {
+        List<String> loaded;
         try {
-            List<String> loaded = store.list();
-            Map<String, Instant> edits = lastEdits();
-            loaded.sort(Note.newestEditFirst(edits));
-            runOnUiThread(() -> {
-                notes = loaded;
-                lastEdits = edits;
-                showNotes();
-            });
+            loaded = Notes.store(this).list();
         } catch (IOException e) {
             LOG.log(Level.SEVERE, "notes not listed", e);
-            runOnUiThread(() -> Toast.makeText(this, R.string.notes_not_listed, Toast.LENGTH_LONG).show());
+            Toast.makeText(this, R.string.notes_not_listed, Toast.LENGTH_LONG).show();
+            return;
         }
+        Map<String, Instant> edits = lastEdits();
+        loaded.sort(Note.newestEditFirst(edits));
+        notes = loaded;
+        lastEdits = edits;
+        showNotes(toTop);
     }
 
     /**
-     * When each note was last edited, from git. Without the repository, the list
-     * still shows, without dates. Runs on the I/O thread.
+     * When each note was last edited, from git. Many new commits (a long sync, no
+     * saved dates) are read on the network thread meanwhile, and the list then
+     * reloads with their dates. Without the repository, the list still shows,
+     * without dates.
      */
     private Map<String, Instant> lastEdits() {
         try {
-            return Notes.git(this).lastEdits();
+            GitRepo git = Notes.git(this);
+            git.updateDates(Notes.NETWORK, ContextCompat.getMainExecutor(this), () -> {
+                if (!isDestroyed()) {
+                    // the notes may all have moved: without it, the list would
+                    // stay on rows that went down
+                    loadNotes(true);
+                }
+            });
+            return git.lastEdits();
         } catch (IOException | GitAPIException | RuntimeException e) {
             LOG.log(Level.SEVERE, "dates not read", e);
             return new HashMap<>();
         }
     }
 
-    /** Shows every note except the one waiting to be deleted. */
-    private void showNotes() {
+    /**
+     * Shows every note except the one waiting to be deleted.
+     *
+     * @param toTop whether to scroll to the top once shown
+     */
+    private void showNotes(boolean toTop) {
         String hidden = pendingDelete;
         List<NoteRow> shown = new ArrayList<>();
         for (String path : notes) {
@@ -185,7 +191,8 @@ public class MainActivity extends AppCompatActivity {
                 shown.add(new NoteRow(path, lastEdits.get(path)));
             }
         }
-        adapter.submitList(shown);
+        RecyclerView list = findViewById(R.id.notes);
+        adapter.submitList(shown, toTop ? () -> list.scrollToPosition(0) : null);
     }
 
     /** Takes the note off the list and offers to undo. Nothing is deleted yet. */
@@ -193,7 +200,7 @@ public class MainActivity extends AppCompatActivity {
         // only the last delete can be undone
         commitDelete();
         pendingDelete = note;
-        showNotes();
+        showNotes(false);
 
         // Each message acts only while it is the current one: once Undo is
         // tapped, or a newer delete has replaced it, it no longer stands for
@@ -207,7 +214,7 @@ public class MainActivity extends AppCompatActivity {
                 LOG.info("delete undone: " + note);
                 undoMessage = null;
                 pendingDelete = null;
-                showNotes();
+                showNotes(false);
             }
         }).addCallback(new BaseTransientBottomBar.BaseCallback<Snackbar>() {
             @Override
@@ -221,7 +228,7 @@ public class MainActivity extends AppCompatActivity {
         message.show();
     }
 
-    /** Deletes the file of the note swiped away, if any, on the I/O thread. */
+    /** Deletes the file of the note swiped away, if any, and commits. */
     private void commitDelete() {
         if (pendingDelete == null) {
             return;
@@ -236,18 +243,15 @@ public class MainActivity extends AppCompatActivity {
             message.dismiss();
         }
 
-        NoteStore store = Notes.store(this);
-        Notes.IO.execute(() -> {
-            try {
-                store.delete(path);
-                Notes.commit(this);
-            } catch (IOException e) {
-                LOG.log(Level.SEVERE, "note not deleted: " + path, e);
-                runOnUiThread(() -> Toast.makeText(this, R.string.note_not_deleted, Toast.LENGTH_LONG).show());
-                // back in the list, since it's still on disk
-                loadNotes(store);
-            }
-        });
+        try {
+            Notes.store(this).delete(path);
+            Notes.commit(this);
+        } catch (IOException e) {
+            LOG.log(Level.SEVERE, "note not deleted: " + path, e);
+            Toast.makeText(this, R.string.note_not_deleted, Toast.LENGTH_LONG).show();
+            // back in the list, since it's still on disk
+            loadNotes(false);
+        }
     }
 
     @Override
@@ -295,8 +299,7 @@ public class MainActivity extends AppCompatActivity {
             syncing = false;
             showSyncStatus();
             // also for a sync without remote changes: its commits change the dates
-            NoteStore store = Notes.store(this);
-            Notes.IO.execute(() -> loadNotes(store));
+            loadNotes(false);
         }));
     }
 

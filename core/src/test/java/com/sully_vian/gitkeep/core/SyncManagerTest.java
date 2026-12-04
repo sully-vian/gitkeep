@@ -17,6 +17,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Queue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -245,8 +246,8 @@ class SyncManagerTest {
         write(b, "b.md", "b\n");
         assertOk(sync(a));
         assertOk(sync(b));
-        assertTrue(b.lastEdits().containsKey("a.md"));
-        assertTrue(b.lastEdits().containsKey("b.md"));
+        assertTrue(b.dates().containsKey("a.md"));
+        assertTrue(b.dates().containsKey("b.md"));
     }
 
     @Test
@@ -480,13 +481,15 @@ class SyncManagerTest {
         // b's edits committed and dates read before the sync (as the app does at
         // launch), then only the new commits: the merge and a's commit
         b.commit();
-        b.lastEdits();
+        b.dates();
         assertOk(sync(b));
         // the other side's delete doesn't make the kept notes lose their dates
-        assertTrue(b.lastEdits().containsKey("a.md"));
-        assertTrue(b.lastEdits().containsKey("b.md"));
+        assertTrue(b.dates().containsKey("a.md"));
+        assertTrue(b.dates().containsKey("b.md"));
+        // the same as a walk of the whole history
+        Files.delete(dir(b).resolve(".git").resolve(GitRepo.DATES_FILE));
         try (GitRepo reread = GitRepo.open(dir(b), TestGit.NAME, TestGit.EMAIL, clock)) {
-            assertEquals(b.lastEdits(), reread.lastEdits());
+            assertEquals(b.dates(), reread.dates());
         }
         assertEquals("kept\n", read(b, "a.md"));
         assertEquals("kept too\n", read(b, "b.md"));
@@ -643,5 +646,88 @@ class SyncManagerTest {
     @Test
     void tokenNeverInToString() {
         assertFalse(new SyncManager.Remote("https://example.com/n.git", "u", "secret").toString().contains("secret"));
+    }
+
+    /** Commits a new file on the phone each time: as many commits as asked. */
+    private void commitMany(GitRepo repo, String prefix, int count) throws Exception {
+        for (int i = 0; i < count; i++) {
+            write(repo, prefix + i + ".md", i + "\n");
+            assertNotNull(repo.commit());
+        }
+    }
+
+    /**
+     * Brings the phone's dates up to its last commit as the app does, and says
+     * whether the commits were read on the slow thread.
+     */
+    private static boolean updateDates(GitRepo repo) throws IOException {
+        ArrayDeque<Runnable> slow = new ArrayDeque<>();
+        ArrayDeque<Runnable> main = new ArrayDeque<>();
+        repo.updateDates(slow::add, main::add, () -> {
+        });
+        if (slow.isEmpty()) {
+            return false;
+        }
+        slow.remove().run();
+        main.remove().run();
+        return true;
+    }
+
+    /**
+     * The phone's dates from a walk of its whole history, without the saved ones.
+     */
+    private Map<String, GitDates.FileDates> walkedFromScratch(GitRepo repo) throws Exception {
+        Files.delete(dir(repo).resolve(".git").resolve(GitRepo.DATES_FILE));
+        try (GitRepo fresh = GitRepo.open(dir(repo), TestGit.NAME, TestGit.EMAIL, clock)) {
+            return fresh.dates();
+        }
+    }
+
+    @Test
+    void datesAfterAFirstSyncThatTakesTheRemote() throws Exception {
+        GitRepo a = phone("a");
+        commitMany(a, "a", GitRepo.FEW_COMMITS + 10);
+        assertOk(sync(a));
+        GitRepo b = phone("b");
+        // b's dates are up to its setup commit, replaced by the remote's history
+        b.dates();
+        assertOk(sync(b));
+
+        assertTrue(updateDates(b));
+        assertTrue(b.lastEdits().containsKey("a0.md"));
+        assertEquals(b.dates(), walkedFromScratch(b));
+    }
+
+    @Test
+    void datesAfterAFastForwardOverManyCommits() throws Exception {
+        GitRepo[] phones = syncedPhones();
+        GitRepo a = phones[0];
+        GitRepo b = phones[1];
+        b.dates();
+        commitMany(a, "new", GitRepo.FEW_COMMITS + 10);
+        assertOk(sync(a));
+        assertOk(sync(b));
+
+        assertTrue(updateDates(b));
+        assertTrue(b.lastEdits().containsKey("new0.md"));
+        assertEquals(b.dates(), walkedFromScratch(b));
+    }
+
+    @Test
+    void datesAfterAMergeAreReadAtOnce() throws Exception {
+        GitRepo[] phones = syncedPhones();
+        GitRepo a = phones[0];
+        GitRepo b = phones[1];
+        commitMany(a, "new", GitRepo.FEW_COMMITS + 10);
+        assertOk(sync(a));
+        write(b, "b-only.md", "b\n");
+        b.commit();
+        b.dates();
+        assertOk(sync(b));
+
+        // the other side's commits count at the merge's time: one commit to read
+        assertFalse(updateDates(b));
+        assertTrue(b.lastEdits().containsKey("new0.md"));
+        assertEquals(b.dates(), walkedFromScratch(b));
     }
 }

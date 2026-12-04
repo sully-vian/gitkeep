@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.logging.Level;
@@ -21,39 +20,31 @@ import android.content.Context;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
+import androidx.core.content.ContextCompat;
 
 /**
- * Where the notes live, their git repository, and the thread that reads and
- * writes them.
+ * Where the notes live, and their git repository. Files and git are used on
+ * the main thread, where the user waits for them: with this app's work, never
+ * long. Only the network, and long walks of the history for the dates, run on
+ * {@link #NETWORK}.
  */
 final class Notes {
 
     private static final Logger LOG = Logger.getLogger(Notes.class.getName());
 
     /**
-     * Every file read or write of the app, git included, off the main thread. A
-     * single thread for the whole app: tasks run one at a time, in the order they
-     * were given, even across activities (a note saved when leaving the editor is
-     * written and committed before the list reloads).
-     */
-    static final ExecutorService IO = Executors.newSingleThreadExecutor();
-
-    /**
-     * The network calls of a sync (fetch, push), so that saving notes on
-     * {@link #IO} never waits for the network.
+     * The network calls of a sync (fetch, push), and long walks of the history
+     * for the dates: the only work off the main thread.
      */
     static final ExecutorService NETWORK = Executors.newSingleThreadExecutor();
 
-    /**
-     * Opened on first use, then kept for the whole process. Only used on
-     * {@link #IO}.
-     */
+    /** Opened on first use, then kept for the whole process. */
     private static @Nullable GitRepo git;
 
-    /** Made with {@link #git} on first use. Only used on {@link #IO}. */
+    /** Made with {@link #git} on first use. */
     private static @Nullable SyncManager syncManager;
 
-    /** The sync running now, if any. Only used on the main thread. */
+    /** The sync running now, if any. */
     private static @Nullable CompletableFuture<SyncManager.Result> currentSync;
 
     private Notes() {
@@ -68,10 +59,7 @@ final class Notes {
         return new NoteStore(dir(context));
     }
 
-    /**
-     * The repository of the notes folder, opened or created on first use.
-     * Call it on {@link #IO} only.
-     */
+    /** The repository of the notes folder, opened or created on first use. */
     static GitRepo git(Context context) throws IOException, GitAPIException {
         GitRepo repo = git;
         if (repo == null) {
@@ -99,14 +87,13 @@ final class Notes {
             started = CompletableFuture.completedFuture(SyncManager.Result.of(
                     SyncManager.Outcome.OFFLINE, ""));
         } else {
-            started = CompletableFuture
-                    .supplyAsync(() -> syncManager(app), IO)
-                    .thenCompose(manager -> manager.sync(remote))
-                    .exceptionally(error -> {
-                        LOG.log(Level.SEVERE, "sync not started", error);
-                        return SyncManager.Result.of(SyncManager.Outcome.ERROR,
-                                "repository not opened");
-                    });
+            try {
+                started = syncManager(app).sync(remote);
+            } catch (IOException | GitAPIException | RuntimeException e) {
+                LOG.log(Level.SEVERE, "sync not started", e);
+                started = CompletableFuture.completedFuture(SyncManager.Result.of(
+                        SyncManager.Outcome.ERROR, "repository not opened"));
+            }
         }
         CompletableFuture<SyncManager.Result> saved = started.thenApply(result -> {
             SyncStatus.save(app, result);
@@ -122,15 +109,14 @@ final class Notes {
         return running == null || running.isDone() ? null : running;
     }
 
-    /** On {@link #IO} only. */
-    private static SyncManager syncManager(Context context) {
+    /**
+     * Commits and merges on the main thread, fetches and pushes on
+     * {@link #NETWORK}.
+     */
+    private static SyncManager syncManager(Context context) throws IOException, GitAPIException {
         SyncManager manager = syncManager;
         if (manager == null) {
-            try {
-                manager = new SyncManager(git(context), IO, NETWORK);
-            } catch (IOException | GitAPIException e) {
-                throw new CompletionException(e);
-            }
+            manager = new SyncManager(git(context), ContextCompat.getMainExecutor(context), NETWORK);
             syncManager = manager;
         }
         return manager;
@@ -149,8 +135,7 @@ final class Notes {
 
     /**
      * Commits whatever changed in the notes folder. A failure is only logged:
-     * the notes are saved anyway, and the next commit takes the changes. Call it
-     * on {@link #IO} only.
+     * the notes are saved anyway, and the next commit takes the changes.
      */
     static void commit(Context context) {
         try {

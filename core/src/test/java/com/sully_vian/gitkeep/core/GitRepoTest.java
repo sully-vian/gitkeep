@@ -191,6 +191,20 @@ class GitRepoTest {
     }
 
     @Test
+    void writesTheAuthorToTheConfig() throws Exception {
+        try (GitRepo repo = open()) {
+            // JGit then never looks up the host name for the reflog
+            assertEquals(TestGit.NAME, repo.repository().getConfig().getString("user", null, "name"));
+            assertEquals(TestGit.EMAIL, repo.repository().getConfig().getString("user", null, "email"));
+            repo.setAuthor("Other", "other@localhost");
+        }
+        try (Git git = Git.open(dir.toFile())) {
+            assertEquals("Other", git.getRepository().getConfig().getString("user", null, "name"));
+            assertEquals("other@localhost", git.getRepository().getConfig().getString("user", null, "email"));
+        }
+    }
+
+    @Test
     void removesStaleIndexLock() throws Exception {
         open().close();
         Path lock = dir.resolve(".git/index.lock");
