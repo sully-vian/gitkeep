@@ -119,7 +119,7 @@ public class MainActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         loadNotes(false);
-        // a sync started before a rotation, or still running from earlier
+        // a sync started before the screen was rebuilt, or still running from earlier
         CompletableFuture<SyncManager.Result> running = Notes.runningSync();
         if (running != null) {
             followSync(running);
@@ -127,7 +127,10 @@ public class MainActivity extends AppCompatActivity {
         showSyncStatus();
     }
 
-    /** Leaving the list (a note opened, home, rotation) ends the chance to undo. */
+    /**
+     * Leaving the list (a note opened, home, a rebuilt screen) ends the chance to
+     * undo.
+     */
     @Override
     protected void onStop() {
         super.onStop();

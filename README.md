@@ -31,7 +31,7 @@ A name is refused when it is empty, contains `/` or a null character, starts wit
 
 Two devices can still create the same path before they sync; their merge joins the two files (see "Conflicts").
 
-The list shows each note's name, tag and last edit, last edited first, with notes never committed on top. The editor shows the name, checked while typed, and the whole file; the note is renamed when the editor is left (closed, home, another app, but not a rotation), unless the name is refused: it then keeps its name, a message says so, and the field shows the name again. A new note left empty isn't created, even with a name typed; a message says so too.
+The list shows each note's name, tag and last edit, last edited first, with notes never committed on top. The editor shows the name, checked while typed, and the whole file; the note is renamed when the editor is left (closed, home, another app, but not when Android rebuilds the screen, e.g. for a switch to dark mode), unless the name is refused: it then keeps its name, a message says so, and the field shows the name again. A new note left empty isn't created, even with a name typed; a message says so too. The app is portrait only.
 
 In the app, a note is a `Note(path, content)`, with `name()` and `tag()` taken from the path. `NoteStore` lists, reads, writes, moves and deletes notes. Listing reads no file, since a repository may hold large photos or PDFs: a note's content is read when it's opened. A write goes through a temp file renamed over the note, so a crash never leaves half a note.
 
@@ -62,7 +62,7 @@ Each time the repository is opened, also one cloned or made by hand:
 
 ### Commits
 
-A commit takes every change of the work tree since the last one. The app commits when the editor is left (not on each autosave, nor on a rotation), once the "Undo" of a delete is gone, and at launch for anything left uncommitted. A note renamed in the editor is moved when the editor is left, then committed.
+A commit takes every change of the work tree since the last one. The app commits when the editor is left (not on each autosave, nor when Android rebuilds the screen), once the "Undo" of a delete is gone, and at launch for anything left uncommitted. A note renamed in the editor is moved when the editor is left, then committed.
 
 Messages name the files by their path, never their content: `Edit Groceries.md` for one file, else a summary and one line per file. A delete and an add with similar content are a rename (git's rename detection):
 

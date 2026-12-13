@@ -27,13 +27,13 @@ import androidx.appcompat.app.AppCompatActivity;
 
 /**
  * The note editor: the note's name, and its whole content. The content saves by
- * itself: a moment after the last keystroke, and when leaving the screen. A
- * read-only note (not valid UTF-8) can't be edited, but can be renamed.
+ * itself: a moment after the last keystroke, and when leaving the screen.
  *
  * <p>
  * The name is checked while typed: below the field, either the note's folder
  * or why the name is refused. The note is renamed when the editor is left
- * (closed, home, another app, but not a rotation), after the last save. A name
+ * (closed, home, another app, but not a rebuilt screen), after the last save. A
+ * name
  * refused then is never used: the note keeps its name, a message says why, and
  * the field shows the note's name again.
  *
@@ -51,7 +51,8 @@ public class NoteActivity extends AppCompatActivity {
     public static final String EXTRA_PATH = "com.sully_vian.gitkeep.extra.PATH";
 
     /**
-     * Saved state across a rotation or the app being killed in the background:
+     * Saved state across a rebuilt screen (dark mode switched…) or the app being
+     * killed in the background:
      * the note's path, so that a new note stays the same note instead of
      * starting another one, and whether it isn't written yet. The rename is done
      * before the state is saved, so the path is the file's.
@@ -104,7 +105,7 @@ public class NoteActivity extends AppCompatActivity {
         if (path == null) {
             startNewNote();
         } else {
-            // restored (a rotation, the app killed in the background): the fields
+            // restored (a rebuilt screen, the app killed in the background): the fields
             // get back what was typed by themselves
             openNote(path, notWrittenYet, !restored);
         }
@@ -143,7 +144,8 @@ public class NoteActivity extends AppCompatActivity {
     /**
      * Leaving the screen saves. Leaving the note (closed, home, another app, the
      * screen turned off) also renames and commits, since the app may be killed
-     * before coming back; a rotation doesn't leave the note. All done before the
+     * before coming back; a rebuilt screen (dark mode switched…) doesn't leave
+     * the note. All done before the
      * state is saved, and before the list's onResume when closing.
      */
     @Override
