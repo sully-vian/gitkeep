@@ -9,7 +9,7 @@ A simple git-based note-taking app for Android, written in Java
 gitkeep follows the [suckless philosophy](https://suckless.org/philosophy/) and the [Unix philosophy](https://en.wikipedia.org/wiki/Unix_philosophy): do one thing, keep it simple, and measure progress in code removed as much as in code added. Android and Java make this harder, which is a reason to be strict, not lenient.
 
 - **Plain data.** A note is a file, its history is git. No database, no format, no metadata: any editor and any git client work on the same notes.
-- **The main thread, plus one for the network.** Files and git run where the UI runs; the user waits for them, which with this app's work is never long (on the phone: opening the repository 50–65 ms, a commit 60–105 ms). The other thread does the network (Android forbids it on the main thread) and the one other task that grows with use, reading a long history for the dates. A new thread needs a reason as strong as these. Fewer threads means no races to guard against.
+- **The main thread, plus one for the network.** Files and git run where the UI runs; the user waits for them, which with this app's work is never long (on the phone: opening the repository 50–65 ms, a commit 60–105 ms). The other thread runs the two long tasks while the screen waits for them: a sync (Android forbids the network on the main thread), and reading a long history for the dates, the one other task that grows with use. So the two threads never use the repository at the same time. A new thread needs a reason as strong as these. Fewer threads means no races to guard against.
 - **One way to do each thing.** No setting for what the app can decide. Every option is code, tests and states that few people use.
 - **No dependency without a written reason,** like the one for JGit 5.13 below.
 - **Fail visibly, don't guard the improbable.** A clear error beats code that handles a case that almost never happens.
@@ -25,7 +25,7 @@ A note is a file, and the app works like a file system: nothing is read from a n
 - **Identity:** the path. Two notes can share a name in different folders, never in the same one. Renaming a note or changing its tag moves the file.
 - **Hidden files aren't notes:** a name starting with `.`, or anything inside a folder whose name does (`.git`, `.gitattributes`, temp files).
 - **Content:** the whole file, as UTF-8, written exactly as typed. A YAML header or `#tags` are just text. A file that isn't text doesn't open, and a message says so: one binary as git sees it (a NUL byte in its first 8000 bytes: an image, a PDF), told from those bytes alone, or one that isn't valid UTF-8 (text in another encoding). It stays in the list, and since it's never opened, it's never written.
-- **Dates** come from git: the last edit is the time of the last commit changing the file, the creation the time of the commit that added it, following renames. A note never committed has no date. Reading them walks the history, which grows with use (about 800 ms for 350 commits on the phone), so they're saved in `.git/gitkeep-dates` with the commit they're up to: a start reads that file, and only the commits since are walked. Up to 20 new commits (the app's own, a merge) are read at once; more (a long sync, no saved dates) are read on the network thread, the list showing meanwhile with the dates it has.
+- **Dates** come from git: the last edit is the time of the last commit changing the file, the creation the time of the commit that added it, following renames. A note never committed has no date. Reading them walks the history, which grows with use (about 800 ms for 350 commits on the phone), so they're saved in `.git/gitkeep-dates` with the commit they're up to: a start reads that file, and only the commits since are walked. A sync reads the dates of the commits it brings. Otherwise up to 20 new commits (the app's own) are read at once; more (no saved dates) are read on the network thread, while the list waits behind a message that can't be closed, "Reading the history…".
 
 A name is refused when it is empty, contains `/` or a null character, starts with `.`, is longer than 255 bytes (the file system's limit), or is taken in its folder by a note or a folder (case-sensitive, as on Linux: the repository is meant for Linux, Android and WSL). A refused name is never used, nor changed into another: the note keeps its name. A new note is first named after its creation time, `YYYYMMDD-HHMMSS`, and is refused if that name is taken.
 
@@ -83,13 +83,13 @@ Rename todo.txt to work/todo.txt
 3. merge its branch: a fast-forward when the phone has nothing new, else a merge commit (see "Conflicts");
 4. push when ahead. If another device pushed meanwhile, fetch, merge and push once more.
 
-Fetch and push run on the network thread; commit and merge run on the main thread, where notes are saved, so saving never waits for the network. One sync at a time.
+The whole sync runs on the network thread, then reads the dates of the commits it brought. Meanwhile the list waits behind a message that can't be closed, "Syncing…", shown again if the screen is rebuilt or the app left and reopened: nothing else uses the repository during a sync, and one sync runs at a time.
 
 A sync ends as done, offline, credentials refused, or an error with a short reason. Credentials in the URL (`https://user:token@…`) are refused, since they'd be stored in clear in the repository's config. Logs name the host, never the token.
 
 ### In the app
 
-The Sync button is in the list's app bar; until a remote is set, it opens the settings. The subtitle shows the last result: "Synced 2 minutes ago, 3 pulled, 1 pushed" (commits; zero counts hidden), "Syncing…", "Offline" (checked before trying), "Error: wrong username or token", "Error: …". The list reloads after each sync. Syncs start only from the list, so no note is open while one changes the files.
+The Sync button is in the list's app bar; until a remote is set, it opens the settings. The subtitle shows the last result: "Synced 2 minutes ago, 3 pulled, 1 pushed" (commits; zero counts hidden), "Offline" (checked before trying), "Error: wrong username or token", "Error: …". The list reloads after each sync. Syncs start only from the list, so no note is open while one changes the files.
 
 ### Settings and the token
 
