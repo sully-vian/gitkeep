@@ -12,7 +12,6 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -607,23 +606,6 @@ class SyncManagerTest {
     }
 
     /**
-     * Brings the phone's dates up to its last commit as the app does, and says
-     * whether the commits were read on the slow thread.
-     */
-    private static boolean updateDates(GitRepo repo) throws IOException {
-        ArrayDeque<Runnable> slow = new ArrayDeque<>();
-        ArrayDeque<Runnable> main = new ArrayDeque<>();
-        repo.updateDates(slow::add, main::add, () -> {
-        });
-        if (slow.isEmpty()) {
-            return false;
-        }
-        slow.remove().run();
-        main.remove().run();
-        return true;
-    }
-
-    /**
      * The phone's dates from a walk of its whole history, without the saved ones.
      */
     private Map<String, GitDates.FileDates> walkedFromScratch(GitRepo repo) throws Exception {
@@ -643,8 +625,8 @@ class SyncManagerTest {
         b.dates();
         assertOk(sync(b));
 
-        // read by the sync: nothing left to walk
-        assertFalse(updateDates(b));
+        // read by the sync: nothing left to read
+        assertTrue(b.updateDates());
         assertTrue(b.lastEdits().containsKey("a0.md"));
         assertEquals(b.dates(), walkedFromScratch(b));
     }
@@ -659,8 +641,8 @@ class SyncManagerTest {
         assertOk(sync(a));
         assertOk(sync(b));
 
-        // read by the sync: nothing left to walk
-        assertFalse(updateDates(b));
+        // read by the sync: nothing left to read
+        assertTrue(b.updateDates());
         assertTrue(b.lastEdits().containsKey("new0.md"));
         assertEquals(b.dates(), walkedFromScratch(b));
     }
@@ -677,8 +659,9 @@ class SyncManagerTest {
         b.dates();
         assertOk(sync(b));
 
-        // the other side's commits count at the merge's time: one commit to read
-        assertFalse(updateDates(b));
+        // read by the sync, and few anyway: the other side's commits count at
+        // the merge's time
+        assertTrue(b.updateDates());
         assertTrue(b.lastEdits().containsKey("new0.md"));
         assertEquals(b.dates(), walkedFromScratch(b));
     }

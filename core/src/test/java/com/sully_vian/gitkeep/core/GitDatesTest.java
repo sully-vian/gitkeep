@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -13,15 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Instant;
-import java.util.ArrayDeque;
 import java.util.Map;
-import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.Executor;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import org.eclipse.jgit.api.errors.GitAPIException;
 import org.junit.jupiter.api.AfterAll;
@@ -56,12 +47,6 @@ class GitDatesTest {
     private Path datesFile() {
         return dir.resolve(".git").resolve(GitRepo.DATES_FILE);
     }
-
-    /** Runs a task at once, on the calling thread. */
-    private static final Executor HERE = Runnable::run;
-
-    /** For a slow thread that must not be used. */
-    private static final Executor NEVER = task -> fail("walked on the slow thread");
 
     /** The dates of a walk of the whole history, without the saved ones. */
     private Map<String, GitDates.FileDates> walkedFromScratch() throws Exception {
@@ -250,7 +235,8 @@ class GitDatesTest {
                 StandardCopyOption.REPLACE_EXISTING);
         Map<String, GitDates.FileDates> dates;
         try (GitRepo repo = open()) {
-            repo.updateDates(NEVER, HERE, () -> fail("no walk to wait for"));
+            // forgotten: few commits to read again
+            assertTrue(repo.updateDates());
             dates = repo.dates();
         }
         assertFalse(dates.containsKey("other.md"));
@@ -279,70 +265,23 @@ class GitDatesTest {
             repo.dates();
             write("a.md", "1\n");
             Instant added = commitLater(repo, clock);
-            repo.updateDates(NEVER, HERE, () -> fail("no walk to wait for"));
+            assertTrue(repo.updateDates());
             assertEquals(added, repo.lastEdits().get("a.md"));
         }
     }
 
     @Test
-    void manyNewCommitsAreReadOnTheSlowThread() throws Exception {
+    void manyNewCommitsAreLeftForReadDates() throws Exception {
         try (GitRepo repo = open()) {
             commitMany(repo, "n", GitRepo.FEW_COMMITS + 5);
-            ArrayDeque<Runnable> slow = new ArrayDeque<>();
-            ArrayDeque<Runnable> main = new ArrayDeque<>();
-            AtomicInteger walked = new AtomicInteger();
-            repo.updateDates(slow::add, main::add, walked::incrementAndGet);
-            // asked again while the walk runs: nothing more
-            repo.updateDates(slow::add, main::add, walked::incrementAndGet);
-            assertEquals(1, slow.size());
+            assertFalse(repo.updateDates());
             assertFalse(repo.lastEdits().containsKey("n0.md"));
 
-            slow.remove().run();
-            assertEquals(0, walked.get());
-            main.remove().run();
-            assertEquals(1, walked.get());
+            repo.readDates();
             assertTrue(repo.lastEdits().containsKey("n0.md"));
             assertTrue(repo.lastEdits().containsKey("n" + (GitRepo.FEW_COMMITS + 4) + ".md"));
-            assertTrue(main.isEmpty());
-            assertTrue(slow.isEmpty());
+            // nothing left
+            assertTrue(repo.updateDates());
         }
-    }
-
-    @Test
-    void commitsMadeDuringALongWalk() throws Exception {
-        ExecutorService slow = Executors.newSingleThreadExecutor();
-        BlockingQueue<Runnable> main = new LinkedBlockingQueue<>();
-        Map<String, GitDates.FileDates> dates;
-        try (GitRepo repo = open()) {
-            commitMany(repo, "before", GitRepo.FEW_COMMITS * 3);
-            AtomicInteger walked = new AtomicInteger();
-            repo.updateDates(slow, main::add, walked::incrementAndGet);
-            // the main thread keeps committing while the other one walks: edits,
-            // adds, deletes
-            for (int i = 0; i < 30; i++) {
-                write("before" + i + ".md", "edited " + i + "\n");
-                write("during" + i + ".md", i + "\n");
-                if (i % 5 == 0) {
-                    Files.delete(dir.resolve("before" + (i + 30) + ".md"));
-                }
-                commitLater(repo, clock);
-            }
-            Runnable end = main.poll(60, TimeUnit.SECONDS);
-            assertNotNull(end, "the walk didn't end");
-            end.run();
-            assertEquals(1, walked.get());
-            // then the commits made meanwhile, in one or more catch-ups
-            while (!repo.lastEdits().containsKey("during29.md")) {
-                repo.updateDates(slow, main::add, walked::incrementAndGet);
-                Runnable next = main.poll(60, TimeUnit.SECONDS);
-                if (next != null) {
-                    next.run();
-                }
-            }
-            dates = repo.dates();
-        } finally {
-            slow.shutdownNow();
-        }
-        assertEquals(walkedFromScratch(), dates);
     }
 }

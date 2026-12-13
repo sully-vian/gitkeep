@@ -1,6 +1,7 @@
 package com.sully_vian.gitkeep;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.util.concurrent.CompletableFuture;
@@ -20,21 +21,20 @@ import android.content.Context;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
+import androidx.annotation.StringRes;
 
 /**
  * Where the notes live, and their git repository. Files and git are used on
  * the main thread, where the user waits for them: with this app's work, never
- * long. Only a sync, while the list waits for it, and long walks of the
- * history for the dates, run on {@link #NETWORK}.
+ * long. Only two long tasks run on {@link #NETWORK}, while the list waits for
+ * them and nothing else uses the repository: a sync, and reading the dates of
+ * a long history.
  */
 final class Notes {
 
     private static final Logger LOG = Logger.getLogger(Notes.class.getName());
 
-    /**
-     * A sync, while the list waits for it, and long walks of the history for the
-     * dates: the only work off the main thread.
-     */
+    /** The long tasks: the only work off the main thread. */
     static final ExecutorService NETWORK = Executors.newSingleThreadExecutor();
 
     /** Opened on first use, then kept for the whole process. */
@@ -43,8 +43,17 @@ final class Notes {
     /** Made with {@link #git} on first use. */
     private static @Nullable SyncManager syncManager;
 
-    /** The sync running now, if any. */
-    private static @Nullable CompletableFuture<SyncManager.Result> currentSync;
+    /**
+     * A long task the list waits for, in a message that can't be closed.
+     *
+     * @param message what the message says, e.g. "Syncing…"
+     * @param done    completes when the task ends
+     */
+    record Task(@StringRes int message, CompletableFuture<?> done) {
+    }
+
+    /** The long task started last; done when none is running. */
+    private static @Nullable Task current;
 
     private Notes() {
     }
@@ -70,16 +79,11 @@ final class Notes {
     }
 
     /**
-     * Starts a sync with the remote of the settings, on {@link #NETWORK}, or
-     * returns the one running. Nothing else may use the repository until it ends:
-     * the list waits for it. Its result is saved in {@link SyncStatus} before the
-     * future completes. The future never fails. Call it on the main thread.
+     * Starts a sync with the remote of the settings, on {@link #NETWORK}. Its
+     * result is saved in {@link SyncStatus} before the task ends. The task never
+     * fails. Call it on the main thread, when no task runs.
      */
-    static CompletableFuture<SyncManager.Result> sync(Context context, SyncManager.Remote remote) {
-        CompletableFuture<SyncManager.Result> running = currentSync;
-        if (running != null && !running.isDone()) {
-            return running;
-        }
+    static Task sync(Context context, SyncManager.Remote remote) {
         Context app = context.getApplicationContext();
         CompletableFuture<SyncManager.Result> started;
         if (!isOnline(app)) {
@@ -96,18 +100,35 @@ final class Notes {
                         SyncManager.Outcome.ERROR, "repository not opened"));
             }
         }
-        CompletableFuture<SyncManager.Result> saved = started.thenApply(result -> {
+        Task task = new Task(R.string.sync_running, started.thenApply(result -> {
             SyncStatus.save(app, result);
             return result;
-        });
-        currentSync = saved;
-        return saved;
+        }));
+        current = task;
+        return task;
     }
 
-    /** The sync running now, or null. Call it on the main thread. */
-    static @Nullable CompletableFuture<SyncManager.Result> runningSync() {
-        CompletableFuture<SyncManager.Result> running = currentSync;
-        return running == null || running.isDone() ? null : running;
+    /**
+     * Starts reading the dates of the whole history, on {@link #NETWORK}, when
+     * {@link GitRepo#updateDates} has too many commits to read. The task fails
+     * when they can't be read. Call it on the main thread, when no task runs.
+     */
+    static Task readDates(GitRepo repo) {
+        Task task = new Task(R.string.dates_reading, CompletableFuture.runAsync(() -> {
+            try {
+                repo.readDates();
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }, NETWORK));
+        current = task;
+        return task;
+    }
+
+    /** The long task running now, or null. Call it on the main thread. */
+    static @Nullable Task running() {
+        Task task = current;
+        return task == null || task.done().isDone() ? null : task;
     }
 
     private static SyncManager syncManager(Context context) throws IOException, GitAPIException {
