@@ -174,9 +174,10 @@ public final class GitRepo implements AutoCloseable {
         GitRepo repo = new GitRepo(dir, git, authorName, authorEmail, clock);
         try {
             repo.removeStaleLock(gitDir);
+            // before anything that may write the branch's log
+            repo.writeAuthor();
             repo.undoUnfinishedMerge();
             repo.turnOffGc();
-            repo.writeAuthor();
             List<String> written = repo.writeMissingSetupFiles();
             if (created) {
                 repo.commitFiles(SETUP_MESSAGE, written, new ArrayList<>());
