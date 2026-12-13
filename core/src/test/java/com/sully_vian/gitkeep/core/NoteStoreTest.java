@@ -61,18 +61,20 @@ class NoteStoreTest {
 
         NoteStore store = new NoteStore(dir);
         assertEquals(paths, store.list());
-        List<String> readOnly = new ArrayList<>();
+        List<String> notText = new ArrayList<>();
         for (String path : paths) {
-            Note note = store.read(path);
-            if (note.readOnly()) {
-                readOnly.add(note.path());
-            } else {
-                // the whole file, header included
-                assertEquals(Files.readString(FIXTURES.resolve(note.path())), note.content());
+            Note note;
+            try {
+                note = store.read(path);
+            } catch (NotTextException e) {
+                notText.add(path);
+                continue;
             }
+            // the whole file, header included
+            assertEquals(Files.readString(FIXTURES.resolve(path)), note.content());
         }
-        // the files that aren't UTF-8: an image, and text in another encoding
-        assertEquals(List.of("français/Latin-1.txt", "photos/pixel.png"), readOnly);
+        // the files that can't be opened: text in another encoding, and an image
+        assertEquals(List.of("français/Latin-1.txt", "photos/pixel.png"), notText);
     }
 
     @Test
@@ -146,13 +148,10 @@ class NoteStoreTest {
     }
 
     @Test
-    void invalidUtf8IsReadReadOnly() throws IOException {
+    void filesThatArentTextAreListed() throws IOException {
         file("a", "fine");
-        Files.write(dir.resolve("photo.jpg"), new byte[] { 'x', (byte) 0xFF, (byte) 0xC3 });
-        NoteStore store = new NoteStore(dir);
-        assertEquals(List.of("a", "photo.jpg"), store.list());
-        assertFalse(store.read("a").readOnly());
-        assertTrue(store.read("photo.jpg").readOnly());
+        Files.write(dir.resolve("photo.jpg"), new byte[] { 'x', 0, (byte) 0xFF });
+        assertEquals(List.of("a", "photo.jpg"), new NoteStore(dir).list());
     }
 
     @Test
@@ -170,7 +169,6 @@ class NoteStoreTest {
         Note note = new NoteStore(dir).read("work/Hello.md");
         assertEquals("work/Hello.md", note.path());
         assertEquals(text, note.content());
-        assertFalse(note.readOnly());
     }
 
     @Test
@@ -185,11 +183,24 @@ class NoteStoreTest {
     }
 
     @Test
-    void invalidUtf8IsReadOnly() throws IOException {
+    void invalidUtf8IsNotText() throws IOException {
         Files.write(dir.resolve("a.md"), new byte[] { 'x', (byte) 0xFF });
-        Note note = new NoteStore(dir).read("a.md");
-        assertTrue(note.readOnly());
-        assertEquals("x\uFFFD", note.content());
+        assertThrows(NotTextException.class, () -> new NoteStore(dir).read("a.md"));
+    }
+
+    @Test
+    void nulInTheFirstBytesIsNotText() throws IOException {
+        // valid UTF-8, but binary for git
+        Files.write(dir.resolve("a.bin"), new byte[] { 'x', 0, 'y' });
+        assertThrows(NotTextException.class, () -> new NoteStore(dir).read("a.bin"));
+    }
+
+    @Test
+    void nulAfterTheFirstBytesIsText() throws IOException {
+        // the same rule as git: only the first 8000 bytes are looked at
+        String text = "x".repeat(8000) + "\0";
+        file("a.md", text);
+        assertEquals(text, new NoteStore(dir).read("a.md").content());
     }
 
     @ParameterizedTest
@@ -236,15 +247,6 @@ class NoteStoreTest {
         store.write(new Note("work/a.md", "new\n"));
         assertEquals("new\n", store.read("work/a.md").content());
         assertEquals(List.of("work", "work/a.md"), allFiles());
-    }
-
-    @Test
-    void readOnlyNoteIsNeverWritten() throws IOException {
-        Files.write(dir.resolve("photo.jpg"), new byte[] { (byte) 0xFF });
-        NoteStore store = new NoteStore(dir);
-        Note photo = store.read("photo.jpg");
-        assertThrows(IllegalArgumentException.class, () -> store.write(photo));
-        assertArrayEquals(new byte[] { (byte) 0xFF }, Files.readAllBytes(dir.resolve("photo.jpg")));
     }
 
     @Test

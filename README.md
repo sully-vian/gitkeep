@@ -24,7 +24,7 @@ A note is a file, and the app works like a file system: nothing is read from a n
 - **Tag:** the folder path (`work/meetings/Standup.md` is tagged `work/meetings`); none at the root. Folders nest, and a tag includes its subfolders when filtering.
 - **Identity:** the path. Two notes can share a name in different folders, never in the same one. Renaming a note or changing its tag moves the file.
 - **Hidden files aren't notes:** a name starting with `.`, or anything inside a folder whose name does (`.git`, `.gitattributes`, temp files).
-- **Content:** the whole file, as UTF-8, written exactly as typed. A YAML header or `#tags` are just text. A file that isn't valid UTF-8 (an image…) opens read-only, so that saving can't lose what a text field can't hold.
+- **Content:** the whole file, as UTF-8, written exactly as typed. A YAML header or `#tags` are just text. A file that isn't text doesn't open, and a message says so: one binary as git sees it (a NUL byte in its first 8000 bytes: an image, a PDF), told from those bytes alone, or one that isn't valid UTF-8 (text in another encoding). It stays in the list, and since it's never opened, it's never written.
 - **Dates** come from git: the last edit is the time of the last commit changing the file, the creation the time of the commit that added it, following renames. A note never committed has no date. Reading them walks the history, which grows with use (about 800 ms for 350 commits on the phone), so they're saved in `.git/gitkeep-dates` with the commit they're up to: a start reads that file, and only the commits since are walked. Up to 20 new commits (the app's own, a merge) are read at once; more (a long sync, no saved dates) are read on the network thread, the list showing meanwhile with the dates it has.
 
 A name is refused when it is empty, contains `/` or a null character, starts with `.`, is longer than 255 bytes (the file system's limit), or is taken in its folder by a note or a folder (case-sensitive, as on Linux: the repository is meant for Linux, Android and WSL). A refused name is never used, nor changed into another: the note keeps its name. A new note is first named after its creation time, `YYYYMMDD-HHMMSS`, and is refused if that name is taken.
@@ -33,7 +33,7 @@ Two devices can still create the same path before they sync; their merge joins t
 
 The list shows each note's name, tag and last edit, last edited first, with notes never committed on top. The editor shows the name, checked while typed, and the whole file; the note is renamed when the editor is left (closed, home, another app, but not a rotation), unless the name is refused: it then keeps its name, a message says so, and the field shows the name again. A new note left empty isn't created, even with a name typed; a message says so too.
 
-In the app, a note is a `Note(path, content, readOnly)`, with `name()` and `tag()` taken from the path. `NoteStore` lists, reads, writes, moves and deletes notes. Listing reads no file, since a repository may hold large photos or PDFs: a note's content is read when it's opened. A write goes through a temp file renamed over the note, so a crash never leaves half a note.
+In the app, a note is a `Note(path, content)`, with `name()` and `tag()` taken from the path. `NoteStore` lists, reads, writes, moves and deletes notes. Listing reads no file, since a repository may hold large photos or PDFs: a note's content is read when it's opened. A write goes through a temp file renamed over the note, so a crash never leaves half a note.
 
 ## Git library
 

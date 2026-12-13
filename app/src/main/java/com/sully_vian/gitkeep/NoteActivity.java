@@ -10,6 +10,7 @@ import java.util.logging.Logger;
 import org.jspecify.annotations.Nullable;
 
 import com.google.android.material.textfield.TextInputLayout;
+import com.sully_vian.gitkeep.core.NotTextException;
 import com.sully_vian.gitkeep.core.Note;
 import com.sully_vian.gitkeep.core.NoteStore;
 
@@ -209,6 +210,11 @@ public class NoteActivity extends AppCompatActivity {
                 note = new Note(path);
                 exists = false;
             }
+        } catch (NotTextException e) {
+            LOG.info("not opened, not text: " + path);
+            Toast.makeText(this, R.string.note_not_text, Toast.LENGTH_LONG).show();
+            finish();
+            return;
         } catch (IOException | IllegalArgumentException e) {
             LOG.log(Level.SEVERE, "note not read: " + path, e);
             Toast.makeText(this, R.string.note_not_read, Toast.LENGTH_LONG).show();
@@ -222,20 +228,14 @@ public class NoteActivity extends AppCompatActivity {
             body.setText(note.content());
         }
         checkName();
-        if (note.readOnly()) {
-            body.setFocusable(false);
-            body.setCursorVisible(false);
-            body.setKeyListener(null);
-        }
     }
 
     /**
      * Writes the content to the note's file when it differs from what's on disk.
-     * A read-only note is never written. A failed write is tried again on the
-     * next save.
+     * A failed write is tried again on the next save.
      */
     private void save() {
-        if (saved == null || saved.readOnly()) {
+        if (saved == null) {
             return;
         }
         Note edited = saved.withContent(body.getText().toString());
@@ -346,7 +346,7 @@ public class NoteActivity extends AppCompatActivity {
         if (problem == null) {
             try {
                 store.move(from, to);
-                saved = new Note(to, note.content(), note.readOnly());
+                saved = new Note(to, note.content());
                 LOG.info("renamed " + from + " to " + to);
                 return;
             } catch (FileAlreadyExistsException e) {

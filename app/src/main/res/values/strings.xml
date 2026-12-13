@@ -3,6 +3,7 @@
     <string name="app_name">gitkeep</string>
     <string name="notes_not_listed">Couldn\'t read the notes</string>
     <string name="note_not_read">Couldn\'t read this note</string>
+    <string name="note_not_text">This file isn\'t text: it can\'t be opened here</string>
     <string name="note_not_saved">Couldn\'t save this note</string>
     <string name="name_hint">Name</string>
     <!-- below the name field: the note's folder -->
