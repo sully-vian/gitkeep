@@ -114,14 +114,12 @@ public class SettingsActivity extends AppCompatActivity {
             Context app = requireContext().getApplicationContext();
             String name = Settings.authorName(app);
             String email = Settings.authorEmail(app);
-            Notes.IO.execute(() -> {
-                try {
-                    Notes.git(app).setAuthor(name, email);
-                    LOG.info("author changed");
-                } catch (IOException | GitAPIException | RuntimeException e) {
-                    LOG.log(Level.SEVERE, "author not changed", e);
-                }
-            });
+            try {
+                Notes.git(app).setAuthor(name, email);
+                LOG.info("author changed");
+            } catch (IOException | GitAPIException | RuntimeException e) {
+                LOG.log(Level.SEVERE, "author not changed", e);
+            }
         }
     }
 }

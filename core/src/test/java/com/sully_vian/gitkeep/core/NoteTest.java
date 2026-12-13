@@ -1,8 +1,6 @@
 package com.sully_vian.gitkeep.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -27,12 +25,6 @@ class NoteTest {
         Note note = new Note("work/meetings/Standup");
         assertEquals("Standup", note.name());
         assertEquals("work/meetings", note.tag());
-    }
-
-    @Test
-    void withContentKeepsReadOnly() {
-        assertTrue(new Note("a", "x", true).withContent("y").readOnly());
-        assertFalse(new Note("a").readOnly());
     }
 
     @Test

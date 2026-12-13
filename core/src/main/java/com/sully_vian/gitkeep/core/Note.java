@@ -12,14 +12,11 @@ import java.util.Objects;
  * <p>
  * Immutable: to change a note, build a new one, e.g. with {@link #withContent}.
  *
- * @param path     where the file is, from the notes folder, with "/" between
- *                 folders: "work/meetings/Standup.md". The note's identity
- * @param content  the whole file
- * @param readOnly the file isn't valid UTF-8 (an image, another encoding): the
- *                 content shows it with replacement characters, and saving it
- *                 would lose what they replace, so it's never written
+ * @param path    where the file is, from the notes folder, with "/" between
+ *                folders: "work/meetings/Standup.md". The note's identity
+ * @param content the whole file
  */
-public record Note(String path, String content, boolean readOnly) {
+public record Note(String path, String content) {
 
     /**
      * The list's order, by path: notes never committed first (just written: the
@@ -50,11 +47,6 @@ public record Note(String path, String content, boolean readOnly) {
         Objects.requireNonNull(content, "content");
     }
 
-    /** An editable note with the given content. */
-    public Note(String path, String content) {
-        this(path, content, false);
-    }
-
     /** An empty note. */
     public Note(String path) {
         this(path, "");
@@ -62,7 +54,7 @@ public record Note(String path, String content, boolean readOnly) {
 
     /** This note with another content. */
     public Note withContent(String content) {
-        return new Note(path, content, readOnly);
+        return new Note(path, content);
     }
 
     /**

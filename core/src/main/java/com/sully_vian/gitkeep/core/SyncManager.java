@@ -47,9 +47,9 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>
  * The steps that use the network (fetch, push) run on the network executor,
- * the steps that touch the notes folder (commit, merge) on the I/O executor,
- * the same one that saves the notes: saving never waits for the network, and a
- * merge never runs while a note is being written.
+ * the steps that touch the notes folder (commit, merge) on the I/O executor:
+ * in the app, the main thread, which also saves the notes. Saving never waits
+ * for the network, and a merge never runs while a note is being written.
  *
  * <p>
  * One sync at a time: a sync asked while one runs gets the running one's

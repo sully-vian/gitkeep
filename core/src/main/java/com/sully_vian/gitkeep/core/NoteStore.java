@@ -1,6 +1,7 @@
 package com.sully_vian.gitkeep.core;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.charset.CharacterCodingException;
@@ -26,6 +27,7 @@ import java.util.Objects;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import org.eclipse.jgit.diff.RawText;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -147,20 +149,26 @@ public final class NoteStore {
     }
 
     /**
-     * Reads one note. A file that isn't valid UTF-8 is read with replacement
-     * characters, as a read-only note.
+     * Reads one note. A binary file is refused from its first bytes, so that a
+     * large photo or PDF is never read whole.
      *
      * @param path the note's path, e.g. "work/Standup.md"
      * @throws IllegalArgumentException when the path isn't one of a note of
      *                                  this folder (e.g. "../x", ".x", "a/.b/c")
+     * @throws NotTextException         when the file isn't UTF-8 text
      * @throws IOException              when the file can't be read
      */
     public Note read(String path) throws IOException {
-        byte[] bytes = Files.readAllBytes(resolve(path));
+        Path file = resolve(path);
+        try (InputStream in = Files.newInputStream(file)) {
+            if (RawText.isBinary(in)) {
+                throw new NotTextException(path);
+            }
+        }
         try {
-            return new Note(path, decodeUtf8(bytes));
+            return new Note(path, decodeUtf8(Files.readAllBytes(file)));
         } catch (CharacterCodingException e) {
-            return new Note(path, new String(bytes, StandardCharsets.UTF_8), true);
+            throw new NotTextException(path);
         }
     }
 
@@ -175,14 +183,11 @@ public final class NoteStore {
      * "." so that {@link #list()} never takes it for a note.
      *
      * @throws IllegalArgumentException when the note's path isn't one of a note
-     *                                  of this folder, or the note is read-only
+     *                                  of this folder
      * @throws IOException              when the file can't be written; the old
      *                                  file, if any, is then unchanged
      */
     public void write(Note note) throws IOException {
-        if (note.readOnly()) {
-            throw new IllegalArgumentException("read-only note, not valid UTF-8");
-        }
         Path file = resolve(note.path());
         byte[] bytes = note.content().getBytes(StandardCharsets.UTF_8);
 
