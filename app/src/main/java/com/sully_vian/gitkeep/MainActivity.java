@@ -13,6 +13,7 @@ import java.util.logging.Logger;
 import org.eclipse.jgit.api.errors.GitAPIException;
 import org.jspecify.annotations.Nullable;
 
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.BaseTransientBottomBar;
 import com.google.android.material.snackbar.Snackbar;
 import com.sully_vian.gitkeep.core.GitRepo;
@@ -25,6 +26,7 @@ import android.view.Menu;
 import android.view.MenuItem;
 import android.widget.Toast;
 import androidx.appcompat.app.ActionBar;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.ItemTouchHelper;
@@ -55,8 +57,11 @@ public class MainActivity extends AppCompatActivity {
     /** When each note was last committed, by path, as last read. */
     private Map<String, Instant> lastEdits = new HashMap<>();
 
-    /** Whether a sync started from this screen is running. */
-    private boolean syncing;
+    /**
+     * Shown while a sync runs, and can't be closed: nothing else may use the
+     * repository meanwhile. Null when there's none.
+     */
+    private @Nullable AlertDialog waiting;
 
     /**
      * Swiped away, but still on disk: "Undo" is showing. Null when there's none.
@@ -97,6 +102,10 @@ public class MainActivity extends AppCompatActivity {
         findViewById(R.id.new_note).setOnClickListener(
                 v -> startActivity(new Intent(this, NoteActivity.class)));
 
+        if (Notes.runningSync() != null) {
+            // rebuilt during a sync: onResume waits for it
+            return;
+        }
         try {
             int copied = FixtureNotes.copyIfNoNotes(getAssets(), Notes.store(this), Notes.dir(this));
             if (copied > 0) {
@@ -118,13 +127,24 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        loadNotes(false);
-        // a sync started before the screen was rebuilt, or still running from earlier
+        showSyncStatus();
+        // a sync started before the screen was rebuilt, or before the app was
+        // left: the list is loaded once it ends
         CompletableFuture<SyncManager.Result> running = Notes.runningSync();
         if (running != null) {
             followSync(running);
+            return;
         }
-        showSyncStatus();
+        loadNotes(false);
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        // a rebuilt screen shows its own
+        if (waiting != null) {
+            waiting.dismiss();
+        }
     }
 
     /**
@@ -289,17 +309,25 @@ public class MainActivity extends AppCompatActivity {
     }
 
     /**
-     * Shows "Syncing…" until the sync ends, then its result, and the notes it
-     * brought.
+     * Shows "Syncing…" until the sync ends, in a message that can't be closed,
+     * then the sync's result, and the notes it brought.
      */
     private void followSync(CompletableFuture<SyncManager.Result> sync) {
-        syncing = true;
-        showSyncStatus();
+        if (waiting == null) {
+            waiting = new MaterialAlertDialogBuilder(this)
+                    .setMessage(R.string.sync_running)
+                    .setCancelable(false)
+                    .show();
+        }
         sync.thenAccept(result -> runOnUiThread(() -> {
             if (isDestroyed()) {
                 return;
             }
-            syncing = false;
+            AlertDialog shown = waiting;
+            waiting = null;
+            if (shown != null) {
+                shown.dismiss();
+            }
             showSyncStatus();
             // also for a sync without remote changes: its commits change the dates
             loadNotes(false);
@@ -309,7 +337,7 @@ public class MainActivity extends AppCompatActivity {
     private void showSyncStatus() {
         ActionBar bar = getSupportActionBar();
         if (bar != null) {
-            bar.setSubtitle(SyncStatus.line(this, syncing));
+            bar.setSubtitle(SyncStatus.line(this));
         }
     }
 
