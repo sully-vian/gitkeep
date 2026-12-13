@@ -20,21 +20,20 @@ import android.content.Context;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
-import androidx.core.content.ContextCompat;
 
 /**
  * Where the notes live, and their git repository. Files and git are used on
  * the main thread, where the user waits for them: with this app's work, never
- * long. Only the network, and long walks of the history for the dates, run on
- * {@link #NETWORK}.
+ * long. Only a sync, while the list waits for it, and long walks of the
+ * history for the dates, run on {@link #NETWORK}.
  */
 final class Notes {
 
     private static final Logger LOG = Logger.getLogger(Notes.class.getName());
 
     /**
-     * The network calls of a sync (fetch, push), and long walks of the history
-     * for the dates: the only work off the main thread.
+     * A sync, while the list waits for it, and long walks of the history for the
+     * dates: the only work off the main thread.
      */
     static final ExecutorService NETWORK = Executors.newSingleThreadExecutor();
 
@@ -71,9 +70,10 @@ final class Notes {
     }
 
     /**
-     * Starts a sync with the remote of the settings, or returns the one running.
-     * Its result is saved in {@link SyncStatus} before the future completes. The
-     * future never fails. Call it on the main thread.
+     * Starts a sync with the remote of the settings, on {@link #NETWORK}, or
+     * returns the one running. Nothing else may use the repository until it ends:
+     * the list waits for it. Its result is saved in {@link SyncStatus} before the
+     * future completes. The future never fails. Call it on the main thread.
      */
     static CompletableFuture<SyncManager.Result> sync(Context context, SyncManager.Remote remote) {
         CompletableFuture<SyncManager.Result> running = currentSync;
@@ -88,7 +88,8 @@ final class Notes {
                     SyncManager.Outcome.OFFLINE, ""));
         } else {
             try {
-                started = syncManager(app).sync(remote);
+                SyncManager manager = syncManager(app);
+                started = CompletableFuture.supplyAsync(() -> manager.sync(remote), NETWORK);
             } catch (IOException | GitAPIException | RuntimeException e) {
                 LOG.log(Level.SEVERE, "sync not started", e);
                 started = CompletableFuture.completedFuture(SyncManager.Result.of(
@@ -109,14 +110,10 @@ final class Notes {
         return running == null || running.isDone() ? null : running;
     }
 
-    /**
-     * Commits and merges on the main thread, fetches and pushes on
-     * {@link #NETWORK}.
-     */
     private static SyncManager syncManager(Context context) throws IOException, GitAPIException {
         SyncManager manager = syncManager;
         if (manager == null) {
-            manager = new SyncManager(git(context), ContextCompat.getMainExecutor(context), NETWORK);
+            manager = new SyncManager(git(context));
             syncManager = manager;
         }
         return manager;

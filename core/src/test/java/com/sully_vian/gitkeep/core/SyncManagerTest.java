@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
@@ -18,9 +17,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
-import java.util.Queue;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.Executor;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
@@ -46,8 +42,6 @@ import org.junit.jupiter.api.io.TempDir;
  * host. Every step runs at once on the calling thread.
  */
 class SyncManagerTest {
-
-    private static final Executor NOW = Runnable::run;
 
     @TempDir
     Path tmp;
@@ -115,9 +109,7 @@ class SyncManagerTest {
     }
 
     private static SyncManager.Result sync(GitRepo repo, SyncManager.Remote remote) {
-        CompletableFuture<SyncManager.Result> future = new SyncManager(repo, NOW, NOW).sync(remote);
-        assertTrue(future.isDone());
-        return future.join();
+        return new SyncManager(repo).sync(remote);
     }
 
     private static void assertOk(SyncManager.Result result) {
@@ -251,23 +243,6 @@ class SyncManagerTest {
     }
 
     @Test
-    void oneSyncAtATime() throws Exception {
-        GitRepo a = phone("a");
-        Queue<Runnable> tasks = new ArrayDeque<>();
-        Executor later = tasks::add;
-        SyncManager sync = new SyncManager(a, later, later);
-        CompletableFuture<SyncManager.Result> first = sync.sync(remote);
-        assertSame(first, sync.sync(remote));
-        while (!tasks.isEmpty()) {
-            tasks.remove().run();
-        }
-        assertOk(first.join());
-        // a new one once it's over
-        CompletableFuture<SyncManager.Result> second = sync.sync(remote);
-        assertFalse(first == second);
-    }
-
-    @Test
     void pushRefusedIsTriedAgain() throws Exception {
         GitRepo a = phone("a");
         GitRepo b = phone("b");
@@ -280,14 +255,13 @@ class SyncManagerTest {
         // b pushes between a's fetch and a's push: a's first push is refused
         write(a, "a.md", "a2\n");
         write(b, "b.md", "b2\n");
-        // network tasks: start of the network steps, fetch, push
-        int[] networkTasks = { 0 };
-        Executor network = task -> {
-            networkTasks[0]++;
-            if (networkTasks[0] == 3) {
+        SyncManager syncA = new SyncManager(a);
+        int[] pushes = { 0 };
+        syncA.beforePush = () -> {
+            pushes[0]++;
+            if (pushes[0] == 1) {
                 assertOk(sync(b));
             }
-            task.run();
         };
         List<String> logs = new ArrayList<>();
         Logger log = Logger.getLogger(SyncManager.class.getName());
@@ -310,7 +284,7 @@ class SyncManagerTest {
         log.addHandler(handler);
         SyncManager.Result result;
         try {
-            result = new SyncManager(a, NOW, network).sync(remote).join();
+            result = syncA.sync(remote);
         } finally {
             log.removeHandler(handler);
         }
@@ -570,30 +544,6 @@ class SyncManagerTest {
     }
 
     @Test
-    void noteSavedDuringFetchIsKeptByTheMerge() throws Exception {
-        GitRepo[] phones = syncedPhones();
-        GitRepo a = phones[0];
-        GitRepo b = phones[1];
-        write(a, "a.md", "from a\n");
-        write(b, "a.md", "from b\n");
-        assertOk(sync(a));
-
-        // a note saved on b while it fetches
-        Executor network = task -> {
-            try {
-                write(b, "b.md", "saved meanwhile\n");
-            } catch (IOException e) {
-                throw new AssertionError(e);
-            }
-            task.run();
-        };
-        assertOk(new SyncManager(b, NOW, network).sync(remote).join());
-        assertEquals("saved meanwhile\n", read(b, "b.md"));
-        assertTrue(Git.wrap(b.repository()).status().call().isClean());
-        assertEquals(head(b), remoteHead());
-    }
-
-    @Test
     void unionKeepsBothSidesInOrder() throws Exception {
         byte[] base = "a\nb\nc\n".getBytes(StandardCharsets.UTF_8);
         byte[] ours = "a\nB1\nc\nd\n".getBytes(StandardCharsets.UTF_8);
@@ -693,7 +643,8 @@ class SyncManagerTest {
         b.dates();
         assertOk(sync(b));
 
-        assertTrue(updateDates(b));
+        // read by the sync: nothing left to walk
+        assertFalse(updateDates(b));
         assertTrue(b.lastEdits().containsKey("a0.md"));
         assertEquals(b.dates(), walkedFromScratch(b));
     }
@@ -708,7 +659,8 @@ class SyncManagerTest {
         assertOk(sync(a));
         assertOk(sync(b));
 
-        assertTrue(updateDates(b));
+        // read by the sync: nothing left to walk
+        assertFalse(updateDates(b));
         assertTrue(b.lastEdits().containsKey("new0.md"));
         assertEquals(b.dates(), walkedFromScratch(b));
     }

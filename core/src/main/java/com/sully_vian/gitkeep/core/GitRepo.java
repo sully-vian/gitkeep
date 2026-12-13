@@ -47,11 +47,10 @@ import org.jspecify.annotations.Nullable;
  * repository in ".git" inside it (hidden, so {@link NoteStore} never lists it).
  *
  * <p>
- * Blocking file I/O, and not thread-safe: use it from one thread only. The
- * exceptions run on another thread at the same time, and only read git's
- * objects or write remote-tracking branches, never the work tree, the index or
- * the local branch: {@link SyncManager}'s fetch and push, and a long walk of
- * the history for the dates
+ * Blocking file I/O, and not thread-safe: use it from one thread at a time. A
+ * {@link SyncManager} sync runs on another thread while nothing else uses it.
+ * The exception runs at the same time, and only reads git's objects: a long
+ * walk of the history for the dates
  * ({@link #updateDates(Executor, Executor, Runnable)}).
  *
  * <p>
@@ -579,10 +578,18 @@ public final class GitRepo implements AutoCloseable {
         });
     }
 
-    /** Every date known for the files, read up to the last commit here. */
-    Map<String, GitDates.FileDates> dates() throws IOException {
+    /**
+     * Reads the dates up to the last commit, however many commits that takes, and
+     * saves them. A sync does it at its end.
+     */
+    public void readDates() throws IOException {
         dates.update(git.getRepository());
         saveDates(dates);
+    }
+
+    /** Every date known for the files, read up to the last commit here. */
+    Map<String, GitDates.FileDates> dates() throws IOException {
+        readDates();
         return dates.all();
     }
 
