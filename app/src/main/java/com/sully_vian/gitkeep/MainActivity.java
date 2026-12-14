@@ -186,10 +186,14 @@ public class MainActivity extends AppCompatActivity {
     private Map<String, Instant> lastEdits() {
         try {
             GitRepo git = Notes.git(this);
-            if (!git.updateDates()) {
+            boolean upToDate = git.updateDates();
+            // copied before the read below starts writing them on the network
+            // thread
+            Map<String, Instant> edits = git.lastEdits();
+            if (!upToDate) {
                 follow(Notes.readDates(git));
             }
-            return git.lastEdits();
+            return edits;
         } catch (IOException | GitAPIException | RuntimeException e) {
             LOG.log(Level.SEVERE, "dates not read", e);
             return new HashMap<>();
