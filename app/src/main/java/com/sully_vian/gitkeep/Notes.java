@@ -79,11 +79,17 @@ final class Notes {
     }
 
     /**
-     * Starts a sync with the remote of the settings, on {@link #NETWORK}. Its
-     * result is saved in {@link SyncStatus} before the task ends. The task never
-     * fails. Call it on the main thread, when no task runs.
+     * Starts a sync with the remote of the settings, on {@link #NETWORK}, or
+     * returns the long task running, if any: one at a time. Its result is saved
+     * in {@link SyncStatus} before the task ends. The task never fails. Call it
+     * on the main thread.
      */
     static Task sync(Context context, SyncManager.Remote remote) {
+        // e.g. a second tap on Sync, queued before the message showed
+        Task running = running();
+        if (running != null) {
+            return running;
+        }
         Context app = context.getApplicationContext();
         CompletableFuture<SyncManager.Result> started;
         if (!isOnline(app)) {
