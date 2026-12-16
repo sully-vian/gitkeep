@@ -43,8 +43,7 @@ import org.jspecify.annotations.Nullable;
  * that a new start of the app doesn't walk the history again.
  *
  * <p>
- * Not thread-safe: use it from one thread only. To update it on another
- * thread, update a {@link #copy} there.
+ * Not thread-safe: use it from one thread at a time.
  */
 final class GitDates {
 
@@ -71,14 +70,6 @@ final class GitDates {
 
     /** The commit the dates are up to, null before the first update. */
     private @Nullable ObjectId upTo;
-
-    /** The same dates, up to the same commit, to update on another thread. */
-    GitDates copy() {
-        GitDates copy = new GitDates();
-        copy.dates.putAll(dates);
-        copy.upTo = upTo;
-        return copy;
-    }
 
     /** The commit the dates are up to, or null when they were never read. */
     @Nullable
@@ -137,6 +128,12 @@ final class GitDates {
                 read(repository, walk, commit);
                 commits++;
             }
+        } catch (IOException | RuntimeException e) {
+            // half read: the next update starts again from nothing. Read again
+            // from upTo, a rename already read would no longer find its old path
+            dates.clear();
+            upTo = null;
+            throw e;
         }
         upTo = target.copy();
         LOG.info("dates read, new commits: " + commits + ", in " + (System.nanoTime() - start) / 1_000_000 + " ms");

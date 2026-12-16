@@ -12,10 +12,6 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
-import java.util.Objects;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
-import java.util.concurrent.Executor;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -46,14 +42,9 @@ import org.jspecify.annotations.Nullable;
  * Syncs the notes repository with a remote: commit, fetch, merge, push.
  *
  * <p>
- * The steps that use the network (fetch, push) run on the network executor,
- * the steps that touch the notes folder (commit, merge) on the I/O executor:
- * in the app, the main thread, which also saves the notes. Saving never waits
- * for the network, and a merge never runs while a note is being written.
- *
- * <p>
- * One sync at a time: a sync asked while one runs gets the running one's
- * result.
+ * A sync runs in order, on the thread that calls it: in the app, the network
+ * thread, while the screen waits. Nothing else uses the repository meanwhile:
+ * no note is saved during a sync, and only one sync runs at a time.
  *
  * <p>
  * Logs name the remote's host only, never the token.
@@ -123,195 +114,173 @@ public final class SyncManager {
         }
     }
 
-    /**
-     * What the fetch step leaves for the merge step: the remote's default branch,
-     * null when it has none.
-     */
-    private record Fetched(@Nullable String defaultBranch) {
-    }
-
-    /** What the merge step leaves for the push step. */
-    private record Merged(String branch, boolean changed, int pulled, int ahead) {
+    /** One round of fetch, merge and push. */
+    private record Round(boolean changed, int pulled, int ahead, boolean pushed) {
     }
 
     private final GitRepo repo;
-    private final Executor io;
-    private final Executor network;
-
-    /** The sync running now, null when there's none. Guarded by this. */
-    private @Nullable CompletableFuture<Result> running;
-
-    public SyncManager(GitRepo repo, Executor io, Executor network) {
-        this.repo = repo;
-        this.io = io;
-        this.network = network;
-    }
 
     /**
-     * Starts a sync, or returns the one running. The future never fails: errors
-     * are in its {@link Result}.
+     * For the tests: runs between the merge and the push, to make the remote
+     * move meanwhile.
      */
-    public synchronized CompletableFuture<Result> sync(Remote remote) {
-        CompletableFuture<Result> current = running;
-        if (current != null) {
-            return current;
-        }
-        LOG.info("sync with " + host(remote.url()));
-        CompletableFuture<Result> started = new CompletableFuture<>();
-        // set before the steps run: with executors that run tasks at once, they
-        // could otherwise end before this is set, and it would never be cleared
-        running = started;
-        CredentialsProvider credentials = new UsernamePasswordCredentialsProvider(remote.username(), remote.token());
-        CompletableFuture
-                .supplyAsync(() -> prepare(remote.url()), io)
-                .thenComposeAsync(firstConnect -> fetchMergePush(credentials, firstConnect, false), network)
-                .handle((result, error) -> error != null ? failure(error) : Objects.requireNonNull(result))
-                .thenAccept(result -> {
-                    done(result);
-                    started.complete(result);
-                });
-        return started;
-    }
+    Runnable beforePush = () -> {
+    };
 
-    private synchronized void done(Result result) {
-        running = null;
-        LOG.info("sync ended: " + result.outcome());
+    public SyncManager(GitRepo repo) {
+        this.repo = repo;
     }
 
     /**
-     * Runs on io: commits what's pending, and points the remote at the URL. A new
-     * URL is another remote: what was known of the old one is forgotten.
+     * Syncs, then reads the dates of the commits it brought. Errors are in the
+     * {@link Result}: this never throws.
+     */
+    public Result sync(Remote remote) {
+        LOG.info("sync with " + host(remote.url()));
+        Result result;
+        try {
+            result = commitFetchMergePush(remote);
+        } catch (IOException | GitAPIException | RuntimeException e) {
+            result = failure(e);
+        }
+        LOG.info("sync ended: " + result.outcome());
+        // also after a failure: a merge may have been made before it
+        try {
+            repo.readDates();
+        } catch (IOException | RuntimeException e) {
+            LOG.log(Level.SEVERE, "dates not read after the sync", e);
+        }
+        return result;
+    }
+
+    /**
+     * Commits what's pending, then fetches, merges and pushes. A push refused
+     * because the remote moved since the fetch is tried once more.
+     */
+    private Result commitFetchMergePush(Remote remote) throws IOException, GitAPIException {
+        boolean firstConnect = prepare(remote.url());
+        CredentialsProvider credentials = new UsernamePasswordCredentialsProvider(remote.username(), remote.token());
+        Round first = fetchMergePush(credentials, firstConnect);
+        if (first.pushed()) {
+            return Result.ok(first.changed(), first.pulled(), first.ahead());
+        }
+        LOG.info("push refused, the remote moved: once more");
+        Round again = fetchMergePush(credentials, false);
+        if (!again.pushed()) {
+            throw new SyncFailure(Result.of(Outcome.ERROR, "the remote keeps changing, sync again"));
+        }
+        // the first merge's changes and pulled commits count too; its commits
+        // not pushed are counted by the second round
+        return Result.ok(first.changed() || again.changed(), first.pulled() + again.pulled(), again.ahead());
+    }
+
+    /**
+     * Commits what's pending, and points the remote at the URL. A new URL is
+     * another remote: what was known of the old one is forgotten.
      *
      * @return whether this is the first sync with this remote
      */
-    private Boolean prepare(String url) {
-        try {
-            if (hasUserInfo(url)) {
-                throw new SyncFailure(Result.of(Outcome.ERROR,
-                        "put the username and token in their own fields, not in the URL"));
-            }
-            repo.commit();
-            Repository repository = repository();
-            StoredConfig config = repository.getConfig();
-            if (!url.equals(config.getString("remote", REMOTE, "url"))) {
-                forgetRemote(repository);
-                config.setString("remote", REMOTE, "url", url);
-                config.setString("remote", REMOTE, "fetch", "+refs/heads/*:refs/remotes/" + REMOTE + "/*");
-                config.save();
-                LOG.info("remote set to " + host(url));
-            }
-            return repository.getRefDatabase().getRefsByPrefix(TRACKING_PREFIX).isEmpty();
-        } catch (IOException | GitAPIException e) {
-            throw new CompletionException(e);
+    private boolean prepare(String url) throws IOException, GitAPIException {
+        if (hasUserInfo(url)) {
+            throw new SyncFailure(Result.of(Outcome.ERROR,
+                    "put the username and token in their own fields, not in the URL"));
         }
+        repo.commit();
+        Repository repository = repository();
+        StoredConfig config = repository.getConfig();
+        if (!url.equals(config.getString("remote", REMOTE, "url"))) {
+            forgetRemote(repository);
+            config.setString("remote", REMOTE, "url", url);
+            config.setString("remote", REMOTE, "fetch", "+refs/heads/*:refs/remotes/" + REMOTE + "/*");
+            config.save();
+            LOG.info("remote set to " + host(url));
+        }
+        return repository.getRefDatabase().getRefsByPrefix(TRACKING_PREFIX).isEmpty();
+    }
+
+    private Round fetchMergePush(CredentialsProvider credentials, boolean firstConnect)
+            throws IOException, GitAPIException {
+        String remoteDefault = fetch(credentials);
+        Round merged = merge(firstConnect, remoteDefault);
+        if (merged.ahead() == 0) {
+            return merged;
+        }
+        beforePush.run();
+        String branch = branch(repository());
+        return new Round(merged.changed(), merged.pulled(), merged.ahead(), push(branch, credentials));
+    }
+
+    /** @return the remote's default branch; null when it has none */
+    private @Nullable String fetch(CredentialsProvider credentials) throws GitAPIException {
+        FetchResult result = Git.wrap(repository()).fetch()
+                .setRemote(REMOTE)
+                .setCredentialsProvider(credentials)
+                .setRemoveDeletedRefs(true)
+                .setTimeout(TIMEOUT_S)
+                .call();
+        LOG.info("fetched");
+        return defaultBranch(result.getAdvertisedRefs());
     }
 
     /**
-     * Network, then io, then network: fetch, merge, push. A push refused
-     * because the remote moved since the fetch is tried once more.
-     */
-    private CompletableFuture<Result> fetchMergePush(CredentialsProvider credentials, boolean firstConnect,
-            boolean retry) {
-        return CompletableFuture.supplyAsync(() -> fetch(credentials), network)
-                .thenApplyAsync(fetched -> merge(firstConnect, fetched.defaultBranch()), io)
-                .thenComposeAsync(merged -> {
-                    Result ok = Result.ok(merged.changed(), merged.pulled(), merged.ahead());
-                    if (merged.ahead() == 0 || push(merged.branch(), credentials)) {
-                        return CompletableFuture.completedFuture(ok);
-                    }
-                    if (retry) {
-                        throw new SyncFailure(Result.of(Outcome.ERROR, "the remote keeps changing, sync again"));
-                    }
-                    LOG.info("push refused, the remote moved: once more");
-                    // the first merge's changes and pulled commits count too; its
-                    // commits not pushed are counted by the second round
-                    return fetchMergePush(credentials, false, true).thenApply(again -> new Result(again.outcome(),
-                            merged.changed() || again.changed(), merged.pulled() + again.pulled(), again.pushed(),
-                            again.detail()));
-                }, network);
-    }
-
-    /** Runs on network. */
-    private Fetched fetch(CredentialsProvider credentials) {
-        try {
-            FetchResult result = Git.wrap(repository()).fetch()
-                    .setRemote(REMOTE)
-                    .setCredentialsProvider(credentials)
-                    .setRemoveDeletedRefs(true)
-                    .setTimeout(TIMEOUT_S)
-                    .call();
-            LOG.info("fetched");
-            return new Fetched(defaultBranch(result.getAdvertisedRefs()));
-        } catch (GitAPIException e) {
-            throw new CompletionException(e);
-        }
-    }
-
-    /**
-     * Runs on io: brings the remote branch into the local one, as a fast-forward
-     * when the local one has nothing new, else as a merge commit by the app's
-     * author. Conflicts never stop it: {@link UnionMerge} settles them, and the
-     * merge commit names the files it decided about. On the first sync with a
-     * remote, connects to it first.
+     * Brings the remote branch into the local one, as a fast-forward when the
+     * local one has nothing new, else as a merge commit by the app's author.
+     * Conflicts never stop it: {@link UnionMerge} settles them, and the merge
+     * commit names the files it decided about. On the first sync with a remote,
+     * connects to it first.
      *
      * @param remoteDefault the remote's default branch; null when it has none
+     * @return the round so far: pushed only when there is nothing to push
      */
-    private Merged merge(boolean firstConnect, @Nullable String remoteDefault) {
-        try {
-            Repository repository = repository();
-            // a note saved while fetching: committed, so that the merge, or its
-            // undoing after an error, never touches an uncommitted file
-            repo.commit();
-            ObjectId before = repository.resolve(Constants.HEAD);
-            if (firstConnect) {
-                connect(repository, remoteDefault);
-            }
-            String branch = branch(repository);
-            Ref tracking = repository.exactRef(trackingRef(branch));
-            ObjectId theirs = tracking == null ? null : tracking.getObjectId();
-            int pulled = theirs == null ? 0 : count(repository, theirs, before);
-            if (tracking != null && theirs != null && !theirs.equals(before)) {
-                MergeResult result = Git.wrap(repository).merge()
-                        .include(tracking)
-                        .setFastForward(MergeCommand.FastForwardMode.FF)
-                        // committed below, as the app's author
-                        .setCommit(false)
-                        .setMessage(MERGE_MESSAGE)
-                        .call();
-                MergeResult.MergeStatus status = result.getMergeStatus();
-                if (status == MergeResult.MergeStatus.MERGED_NOT_COMMITTED) {
-                    commitMerge(repository, MERGE_MESSAGE);
-                    LOG.info("merged");
-                } else if (status == MergeResult.MergeStatus.FAST_FORWARD) {
-                    LOG.info("fast-forwarded");
-                } else if (status == MergeResult.MergeStatus.CONFLICTING) {
-                    UnionMerge.Decisions decisions = UnionMerge.resolve(repository);
-                    if (!Git.wrap(repository).status().call().getConflicting().isEmpty()) {
-                        undoMerge(repository);
-                        throw new SyncFailure(Result.of(Outcome.ERROR, "merge left conflicts"));
-                    }
-                    commitMerge(repository, UnionMerge.message(MERGE_MESSAGE, decisions));
-                    LOG.info("merged, joined: " + decisions.joined()
-                            + ", kept: " + decisions.keptDeleted()
-                            + ", this side's: " + decisions.keptOurs());
-                } else if (status != MergeResult.MergeStatus.ALREADY_UP_TO_DATE) {
-                    undoMerge(repository);
-                    throw new SyncFailure(
-                            Result.of(Outcome.ERROR, "merge " + status.toString().toLowerCase(Locale.ROOT)));
-                }
-            }
-            if (firstConnect) {
-                // the remote's files may lack them, after taking the remote's files
-                repo.writeMissingSetupFiles();
-                repo.commit();
-            }
-            ObjectId after = repository.resolve(Constants.HEAD);
-            boolean changed = after != null && !after.equals(before);
-            int ahead = after == null ? 0 : count(repository, after, trackingId(repository, branch));
-            return new Merged(branch, changed, pulled, ahead);
-        } catch (IOException | GitAPIException e) {
-            throw new CompletionException(e);
+    private Round merge(boolean firstConnect, @Nullable String remoteDefault) throws IOException, GitAPIException {
+        Repository repository = repository();
+        ObjectId before = repository.resolve(Constants.HEAD);
+        if (firstConnect) {
+            connect(repository, remoteDefault);
         }
+        String branch = branch(repository);
+        Ref tracking = repository.exactRef(trackingRef(branch));
+        ObjectId theirs = tracking == null ? null : tracking.getObjectId();
+        int pulled = theirs == null ? 0 : count(repository, theirs, before);
+        if (tracking != null && theirs != null && !theirs.equals(before)) {
+            MergeResult result = Git.wrap(repository).merge()
+                    .include(tracking)
+                    .setFastForward(MergeCommand.FastForwardMode.FF)
+                    // committed below, as the app's author
+                    .setCommit(false)
+                    .setMessage(MERGE_MESSAGE)
+                    .call();
+            MergeResult.MergeStatus status = result.getMergeStatus();
+            if (status == MergeResult.MergeStatus.MERGED_NOT_COMMITTED) {
+                commitMerge(repository, MERGE_MESSAGE);
+                LOG.info("merged");
+            } else if (status == MergeResult.MergeStatus.FAST_FORWARD) {
+                LOG.info("fast-forwarded");
+            } else if (status == MergeResult.MergeStatus.CONFLICTING) {
+                UnionMerge.Decisions decisions = UnionMerge.resolve(repository);
+                if (!Git.wrap(repository).status().call().getConflicting().isEmpty()) {
+                    undoMerge(repository);
+                    throw new SyncFailure(Result.of(Outcome.ERROR, "merge left conflicts"));
+                }
+                commitMerge(repository, UnionMerge.message(MERGE_MESSAGE, decisions));
+                LOG.info("merged, joined: " + decisions.joined()
+                        + ", kept: " + decisions.keptDeleted()
+                        + ", this side's: " + decisions.keptOurs());
+            } else if (status != MergeResult.MergeStatus.ALREADY_UP_TO_DATE) {
+                undoMerge(repository);
+                throw new SyncFailure(
+                        Result.of(Outcome.ERROR, "merge " + status.toString().toLowerCase(Locale.ROOT)));
+            }
+        }
+        if (firstConnect) {
+            // the remote's files may lack them, after taking the remote's files
+            repo.writeMissingSetupFiles();
+            repo.commit();
+        }
+        ObjectId after = repository.resolve(Constants.HEAD);
+        boolean changed = after != null && !after.equals(before);
+        int ahead = after == null ? 0 : count(repository, after, trackingId(repository, branch));
+        return new Round(changed, pulled, ahead, ahead == 0);
     }
 
     /**
@@ -341,40 +310,32 @@ public final class SyncManager {
                 .call();
     }
 
-    /**
-     * Runs on network.
-     *
-     * @return false when the remote refused because it moved since the fetch
-     */
-    private boolean push(String branch, CredentialsProvider credentials) {
-        try {
-            String ref = Constants.R_HEADS + branch;
-            Iterable<PushResult> results = Git.wrap(repository()).push()
-                    .setRemote(REMOTE)
-                    .setRefSpecs(new RefSpec(ref + ":" + ref))
-                    .setCredentialsProvider(credentials)
-                    .setTimeout(TIMEOUT_S)
-                    .call();
-            for (PushResult result : results) {
-                for (RemoteRefUpdate update : result.getRemoteUpdates()) {
-                    RemoteRefUpdate.Status status = update.getStatus();
-                    if (status == RemoteRefUpdate.Status.REJECTED_NONFASTFORWARD
-                            || status == RemoteRefUpdate.Status.REJECTED_REMOTE_CHANGED) {
-                        return false;
-                    }
-                    if (status != RemoteRefUpdate.Status.OK && status != RemoteRefUpdate.Status.UP_TO_DATE) {
-                        String message = update.getMessage();
-                        throw new SyncFailure(Result.of(Outcome.ERROR, "push refused: "
-                                + status.toString().toLowerCase(Locale.ROOT)
-                                + (message == null ? "" : " (" + message + ")")));
-                    }
+    /** @return false when the remote refused because it moved since the fetch */
+    private boolean push(String branch, CredentialsProvider credentials) throws GitAPIException {
+        String ref = Constants.R_HEADS + branch;
+        Iterable<PushResult> results = Git.wrap(repository()).push()
+                .setRemote(REMOTE)
+                .setRefSpecs(new RefSpec(ref + ":" + ref))
+                .setCredentialsProvider(credentials)
+                .setTimeout(TIMEOUT_S)
+                .call();
+        for (PushResult result : results) {
+            for (RemoteRefUpdate update : result.getRemoteUpdates()) {
+                RemoteRefUpdate.Status status = update.getStatus();
+                if (status == RemoteRefUpdate.Status.REJECTED_NONFASTFORWARD
+                        || status == RemoteRefUpdate.Status.REJECTED_REMOTE_CHANGED) {
+                    return false;
+                }
+                if (status != RemoteRefUpdate.Status.OK && status != RemoteRefUpdate.Status.UP_TO_DATE) {
+                    String message = update.getMessage();
+                    throw new SyncFailure(Result.of(Outcome.ERROR, "push refused: "
+                            + status.toString().toLowerCase(Locale.ROOT)
+                            + (message == null ? "" : " (" + message + ")")));
                 }
             }
-            LOG.info("pushed " + branch);
-            return true;
-        } catch (GitAPIException e) {
-            throw new CompletionException(e);
         }
+        LOG.info("pushed " + branch);
+        return true;
     }
 
     /**
@@ -528,10 +489,7 @@ public final class SyncManager {
     }
 
     /** Sorts an error into an outcome the user can act on. */
-    private static Result failure(Throwable error) {
-        Throwable cause = error instanceof CompletionException && error.getCause() != null
-                ? error.getCause()
-                : error;
+    private static Result failure(Exception cause) {
         if (cause instanceof SyncFailure failure) {
             LOG.warning("sync failed: " + failure.result.outcome() + " " + failure.result.detail());
             return failure.result;

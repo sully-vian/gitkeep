@@ -6,13 +6,13 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import org.eclipse.jgit.api.errors.GitAPIException;
 import org.jspecify.annotations.Nullable;
 
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.BaseTransientBottomBar;
 import com.google.android.material.snackbar.Snackbar;
 import com.sully_vian.gitkeep.core.GitRepo;
@@ -25,8 +25,8 @@ import android.view.Menu;
 import android.view.MenuItem;
 import android.widget.Toast;
 import androidx.appcompat.app.ActionBar;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -55,8 +55,12 @@ public class MainActivity extends AppCompatActivity {
     /** When each note was last committed, by path, as last read. */
     private Map<String, Instant> lastEdits = new HashMap<>();
 
-    /** Whether a sync started from this screen is running. */
-    private boolean syncing;
+    /**
+     * Shown while a long task runs (a sync, reading the dates), and can't be
+     * closed: nothing else may use the repository meanwhile. Null when there's
+     * none.
+     */
+    private @Nullable AlertDialog waiting;
 
     /**
      * Swiped away, but still on disk: "Undo" is showing. Null when there's none.
@@ -97,6 +101,10 @@ public class MainActivity extends AppCompatActivity {
         findViewById(R.id.new_note).setOnClickListener(
                 v -> startActivity(new Intent(this, NoteActivity.class)));
 
+        if (Notes.running() != null) {
+            // rebuilt during a long task: onResume waits for it
+            return;
+        }
         try {
             int copied = FixtureNotes.copyIfNoNotes(getAssets(), Notes.store(this), Notes.dir(this));
             if (copied > 0) {
@@ -118,13 +126,24 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        loadNotes(false);
-        // a sync started before the screen was rebuilt, or still running from earlier
-        CompletableFuture<SyncManager.Result> running = Notes.runningSync();
-        if (running != null) {
-            followSync(running);
-        }
         showSyncStatus();
+        // a long task started before the screen was rebuilt, or before the app
+        // was left: the list is loaded once it ends
+        Notes.Task running = Notes.running();
+        if (running != null) {
+            follow(running);
+            return;
+        }
+        loadNotes(false);
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        // a rebuilt screen shows its own
+        if (waiting != null) {
+            waiting.dismiss();
+        }
     }
 
     /**
@@ -159,22 +178,22 @@ public class MainActivity extends AppCompatActivity {
     }
 
     /**
-     * When each note was last edited, from git. Many new commits (a long sync, no
-     * saved dates) are read on the network thread meanwhile, and the list then
-     * reloads with their dates. Without the repository, the list still shows,
-     * without dates.
+     * When each note was last edited, from git. Too many commits to read at once
+     * (no saved dates) are read on the network thread, while the list waits, and
+     * the list then reloads with their dates. Without the repository, the list
+     * still shows, without dates.
      */
     private Map<String, Instant> lastEdits() {
         try {
             GitRepo git = Notes.git(this);
-            git.updateDates(Notes.NETWORK, ContextCompat.getMainExecutor(this), () -> {
-                if (!isDestroyed()) {
-                    // the notes may all have moved: without it, the list would
-                    // stay on rows that went down
-                    loadNotes(true);
-                }
-            });
-            return git.lastEdits();
+            boolean upToDate = git.updateDates();
+            // copied before the read below starts writing them on the network
+            // thread
+            Map<String, Instant> edits = git.lastEdits();
+            if (!upToDate) {
+                follow(Notes.readDates(git));
+            }
+            return edits;
         } catch (IOException | GitAPIException | RuntimeException e) {
             LOG.log(Level.SEVERE, "dates not read", e);
             return new HashMap<>();
@@ -285,31 +304,50 @@ public class MainActivity extends AppCompatActivity {
         }
         // nothing waiting for "Undo" stays out of the sync
         commitDelete();
-        followSync(Notes.sync(this, remote));
+        follow(Notes.sync(this, remote));
     }
 
     /**
-     * Shows "Syncing…" until the sync ends, then its result, and the notes it
-     * brought.
+     * Shows what the task does ("Syncing…") until it ends, in a message that
+     * can't be closed, then reloads the list: a sync may bring notes, and both
+     * change the dates.
      */
-    private void followSync(CompletableFuture<SyncManager.Result> sync) {
-        syncing = true;
-        showSyncStatus();
-        sync.thenAccept(result -> runOnUiThread(() -> {
+    private void follow(Notes.Task task) {
+        if (waiting != null) {
+            // already followed: back in front from home
+            return;
+        }
+        waiting = new MaterialAlertDialogBuilder(this)
+                .setMessage(task.message())
+                .setCancelable(false)
+                .show();
+        task.done().whenComplete((result, error) -> runOnUiThread(() -> {
             if (isDestroyed()) {
                 return;
             }
-            syncing = false;
+            AlertDialog shown = waiting;
+            waiting = null;
+            if (shown != null) {
+                shown.dismiss();
+            }
             showSyncStatus();
-            // also for a sync without remote changes: its commits change the dates
-            loadNotes(false);
+            if (error != null) {
+                // only reading the dates fails: shown without them until the
+                // list is back in front, which tries again
+                LOG.log(Level.SEVERE, "dates not read", error);
+                Toast.makeText(this, R.string.dates_not_read, Toast.LENGTH_LONG).show();
+                return;
+            }
+            // the notes may all have moved: without it, the list would stay on
+            // rows that went down
+            loadNotes(true);
         }));
     }
 
     private void showSyncStatus() {
         ActionBar bar = getSupportActionBar();
         if (bar != null) {
-            bar.setSubtitle(SyncStatus.line(this, syncing));
+            bar.setSubtitle(SyncStatus.line(this));
         }
     }
 

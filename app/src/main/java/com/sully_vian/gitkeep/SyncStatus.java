@@ -39,10 +39,7 @@ final class SyncStatus {
     }
 
     /** The status line, for the list's app bar. */
-    static String line(Context context, boolean syncing) {
-        if (syncing) {
-            return context.getString(R.string.sync_running);
-        }
+    static String line(Context context) {
         if (Settings.remote(context) == null) {
             return context.getString(R.string.sync_not_set_up);
         }

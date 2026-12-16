@@ -17,7 +17,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TimeZone;
 import java.util.TreeSet;
-import java.util.concurrent.Executor;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -47,12 +46,9 @@ import org.jspecify.annotations.Nullable;
  * repository in ".git" inside it (hidden, so {@link NoteStore} never lists it).
  *
  * <p>
- * Blocking file I/O, and not thread-safe: use it from one thread only. The
- * exceptions run on another thread at the same time, and only read git's
- * objects or write remote-tracking branches, never the work tree, the index or
- * the local branch: {@link SyncManager}'s fetch and push, and a long walk of
- * the history for the dates
- * ({@link #updateDates(Executor, Executor, Runnable)}).
+ * Blocking file I/O, and not thread-safe: use it from one thread at a time. A
+ * {@link SyncManager} sync, and a long read of the dates ({@link #readDates}),
+ * run on another thread while nothing else uses it.
  *
  * <p>
  * Logs file names only, never what's in the notes.
@@ -105,8 +101,8 @@ public final class GitRepo implements AutoCloseable {
     static final String DATES_FILE = "gitkeep-dates";
 
     /**
-     * Up to this many new commits, the dates are read where they're asked for;
-     * more go to another thread. A commit takes a few milliseconds to read.
+     * Up to this many new commits, {@link #updateDates} reads them where it's
+     * called. A commit takes a few milliseconds to read.
      */
     static final int FEW_COMMITS = 20;
 
@@ -116,11 +112,8 @@ public final class GitRepo implements AutoCloseable {
     private String authorEmail;
     private final Clock clock;
 
-    /** The dates as last read: replaced at the end of a long walk. */
-    private GitDates dates;
-
-    /** Whether a long walk for the dates runs on another thread. */
-    private boolean walking;
+    /** The dates as last read. */
+    private final GitDates dates;
 
     private GitRepo(Path dir, Git git, String authorName, String authorEmail, Clock clock) {
         this.dir = dir;
@@ -522,8 +515,8 @@ public final class GitRepo implements AutoCloseable {
     /**
      * When each file was last edited, by path (e.g. "work/Standup.md"), in every
      * folder, as last read from the history: it may be behind the last commits
-     * until {@link #updateDates(Executor, Executor, Runnable)} catches up. Files
-     * never committed aren't in it. Reads nothing.
+     * until {@link #updateDates} or {@link #readDates} catches up. Files never
+     * committed aren't in it. Reads nothing.
      */
     public Map<String, Instant> lastEdits() {
         Map<String, Instant> edits = new HashMap<>();
@@ -534,55 +527,41 @@ public final class GitRepo implements AutoCloseable {
     }
 
     /**
-     * Brings the dates up to the last commit, and saves them. With few new
-     * commits (the app's own, a merge), at once; with many (a first sync, a
-     * fast-forward over a long history, no saved dates), on {@code slow}, then
-     * {@code walked} runs on {@code main}: call this again there, to catch up
-     * with the commits made meanwhile. While that walk runs, this does nothing.
+     * Brings the dates up to the last commit, and saves them, when that's at most
+     * {@link #FEW_COMMITS} commits to read: the app's own, a merge.
      *
-     * @param main the thread that uses this repository
+     * @return false when there are more (no saved dates, saved dates lost): the
+     *         dates are left as they are, for {@link #readDates} to read them on
+     *         another thread
      */
-    public void updateDates(Executor slow, Executor main, Runnable walked) throws IOException {
-        if (walking) {
-            return;
-        }
+    public boolean updateDates() throws IOException {
         Repository repository = git.getRepository();
         ObjectId head = repository.resolve(Constants.HEAD);
         if (head == null || head.equals(dates.upTo())) {
-            return;
+            return true;
         }
-        if (dates.isWithin(repository, head, FEW_COMMITS)) {
-            dates.update(repository, head);
-            saveDates(dates);
-            return;
+        if (!dates.isWithin(repository, head, FEW_COMMITS)) {
+            return false;
         }
-        walking = true;
-        GitDates walk = dates.copy();
-        slow.execute(() -> {
-            boolean read;
-            try {
-                walk.update(repository, head);
-                read = true;
-            } catch (IOException | RuntimeException e) {
-                LOG.log(Level.SEVERE, "dates not read", e);
-                read = false;
-            }
-            boolean done = read;
-            main.execute(() -> {
-                walking = false;
-                if (done) {
-                    dates = walk;
-                    saveDates(walk);
-                    walked.run();
-                }
-            });
-        });
+        dates.update(repository, head);
+        saveDates(dates);
+        return true;
+    }
+
+    /**
+     * Reads the dates up to the last commit, however many commits that takes, and
+     * saves them. A sync does it at its end; the app also does it on another
+     * thread, while nothing else uses the repository, when
+     * {@link #updateDates} has too many commits to read.
+     */
+    public void readDates() throws IOException {
+        dates.update(git.getRepository());
+        saveDates(dates);
     }
 
     /** Every date known for the files, read up to the last commit here. */
     Map<String, GitDates.FileDates> dates() throws IOException {
-        dates.update(git.getRepository());
-        saveDates(dates);
+        readDates();
         return dates.all();
     }
 
