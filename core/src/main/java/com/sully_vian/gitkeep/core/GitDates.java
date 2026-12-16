@@ -128,6 +128,12 @@ final class GitDates {
                 read(repository, walk, commit);
                 commits++;
             }
+        } catch (IOException | RuntimeException e) {
+            // half read: the next update starts again from nothing. Read again
+            // from upTo, a rename already read would no longer find its old path
+            dates.clear();
+            upTo = null;
+            throw e;
         }
         upTo = target.copy();
         LOG.info("dates read, new commits: " + commits + ", in " + (System.nanoTime() - start) / 1_000_000 + " ms");

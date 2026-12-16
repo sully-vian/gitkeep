@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -13,8 +14,10 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Objects;
 
 import org.eclipse.jgit.api.errors.GitAPIException;
+import org.eclipse.jgit.lib.ObjectId;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -157,6 +160,41 @@ class GitDatesTest {
             assertEquals(new GitDates.FileDates(added, renamed), dates.get("work/Todo list"));
             assertNotEquals(moved, renamed);
         }
+    }
+
+    @Test
+    void readFailingPartwayIsReadAgainFromScratch() throws Exception {
+        try (GitRepo repo = open()) {
+            write("todo.txt", LONG_TEXT);
+            Instant added = commitLater(repo, clock);
+            // read up to the add: the next read starts after it
+            repo.readDates();
+            Files.createDirectories(dir.resolve("work"));
+            Files.move(dir.resolve("todo.txt"), dir.resolve("work/todo.txt"));
+            Instant moved = commitLater(repo, clock);
+            write("b.md", "1\n");
+            commitLater(repo, clock);
+
+            // the last commit's tree can't be read: the read fails after the
+            // rename was read
+            ObjectId tree = Objects.requireNonNull(repo.repository().resolve("HEAD^{tree}"));
+            String name = tree.name();
+            Path object = dir.resolve(".git/objects").resolve(name.substring(0, 2)).resolve(name.substring(2));
+            byte[] saved = Files.readAllBytes(object);
+            Files.delete(object);
+            assertThrows(IOException.class, repo::readDates);
+
+            Files.write(object, saved);
+            repo.readDates();
+            // not the rename's time, from replaying the rename without its old
+            // path
+            assertEquals(new GitDates.FileDates(added, moved), repo.dates().get("work/todo.txt"));
+        }
+        Map<String, GitDates.FileDates> reread;
+        try (GitRepo repo = open()) {
+            reread = repo.dates();
+        }
+        assertEquals(walkedFromScratch(), reread);
     }
 
     @Test
