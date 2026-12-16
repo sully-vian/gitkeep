@@ -23,6 +23,7 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.view.Menu;
 import android.view.MenuItem;
+import android.view.MotionEvent;
 import android.widget.Toast;
 import androidx.appcompat.app.ActionBar;
 import androidx.appcompat.app.AlertDialog;
@@ -135,6 +136,20 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         loadNotes(false);
+    }
+
+    /**
+     * While a long task runs, touches are ignored: the message that can't be
+     * closed only stops those that come after its window is shown, and a tap
+     * already queued (a note, "New", a swipe, the menu) would use the
+     * repository alongside the task.
+     */
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        if (Notes.running() != null) {
+            return true;
+        }
+        return super.dispatchTouchEvent(event);
     }
 
     @Override
