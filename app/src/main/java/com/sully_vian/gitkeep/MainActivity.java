@@ -503,13 +503,20 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void openNote(String path) {
+        Intent intent = new Intent(this, NoteActivity.class);
+        intent.putExtra(NoteActivity.EXTRA_PATH, path);
+        Map<String, @Nullable String> read = texts;
+        String text = read == null ? null : read.get(path);
+        Search.Match match = text == null ? null : new Search(query).firstIn(text);
+        if (match != null) {
+            // the match shown in the snippet
+            intent.putExtra(NoteActivity.EXTRA_MATCH, match.start());
+        }
         MenuItem search = searchItem;
         if (search != null && search.isActionViewExpanded()) {
             // coming back from the note shows the main list
             search.collapseActionView();
         }
-        Intent intent = new Intent(this, NoteActivity.class);
-        intent.putExtra(NoteActivity.EXTRA_PATH, path);
         startActivity(intent);
     }
 }
