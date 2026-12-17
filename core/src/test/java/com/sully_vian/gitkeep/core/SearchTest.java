@@ -106,6 +106,15 @@ class SearchTest {
     }
 
     @Test
+    void snippetOfAHugeLineIsCutAfterTheMatch() {
+        String text = "start groceries " + "x".repeat(1_000_000);
+        Search.Match match = Objects.requireNonNull(new Search("gro").firstIn(text));
+        Search.Snippet snippet = Search.snippet(text, match);
+        assertEquals(match.end() + Search.AFTER, snippet.text().length());
+        assertEquals("gro", snippet.text().substring(snippet.start(), snippet.end()));
+    }
+
+    @Test
     void snippetOfTheFirstAndLastLines() {
         Search search = new Search("a");
         assertEquals("a b", Search.snippet("a b\nc", Objects.requireNonNull(search.firstIn("a b\nc"))).text());

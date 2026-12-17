@@ -18,6 +18,12 @@ public final class Search {
     /** How many characters of context a snippet keeps before the match. */
     static final int BEFORE = 30;
 
+    /**
+     * How many characters a snippet keeps after the match, at most: a row shows
+     * two lines, and a note may be one huge line (minified JSON).
+     */
+    static final int AFTER = 200;
+
     /** Where a word was found in a text: from start, included, to end, excluded. */
     public record Match(int start, int end) {
     }
@@ -82,7 +88,8 @@ public final class Search {
 
     /**
      * The line of the text holding the match, from a few words before it: cut
-     * at a space, at most {@link #BEFORE} characters before the match.
+     * at a space, at most {@link #BEFORE} characters before the match, and at
+     * most {@link #AFTER} characters after it.
      */
     public static Snippet snippet(String text, Match match) {
         int lineStart = text.lastIndexOf('\n', match.start() - 1) + 1;
@@ -90,6 +97,7 @@ public final class Search {
         if (lineEnd == -1) {
             lineEnd = text.length();
         }
+        lineEnd = Math.min(lineEnd, match.end() + AFTER);
         int from = lineStart;
         if (match.start() - lineStart > BEFORE) {
             int space = text.indexOf(' ', match.start() - BEFORE);
