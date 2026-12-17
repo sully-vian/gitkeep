@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -16,7 +17,10 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.BaseTransientBottomBar;
 import com.google.android.material.snackbar.Snackbar;
 import com.sully_vian.gitkeep.core.GitRepo;
+import com.sully_vian.gitkeep.core.NotTextException;
 import com.sully_vian.gitkeep.core.Note;
+import com.sully_vian.gitkeep.core.NoteStore;
+import com.sully_vian.gitkeep.core.Search;
 import com.sully_vian.gitkeep.core.SyncManager;
 
 import android.content.Intent;
@@ -24,10 +28,12 @@ import android.os.Bundle;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.MotionEvent;
+import android.view.View;
 import android.widget.Toast;
 import androidx.appcompat.app.ActionBar;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.widget.SearchView;
 import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -71,6 +77,22 @@ public class MainActivity extends AppCompatActivity {
     /** The message offering to undo {@link #pendingDelete}; null with it. */
     private @Nullable Snackbar undoMessage;
 
+    /** Swiping a row deletes it; detached during a search. */
+    private @Nullable ItemTouchHelper swipe;
+
+    /**
+     * While a search is open, each note's content by path, read when it opened;
+     * null for a file that isn't text. Null when no search is open. Nothing can
+     * change the files meanwhile: a search allows no edit, delete or sync.
+     */
+    private @Nullable Map<String, @Nullable String> texts;
+
+    /** The words typed in the open search. */
+    private String query = "";
+
+    /** The app bar's search, once the menu is made. */
+    private @Nullable MenuItem searchItem;
+
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -78,8 +100,8 @@ public class MainActivity extends AppCompatActivity {
 
         RecyclerView list = findViewById(R.id.notes);
         list.setAdapter(adapter);
-        new ItemTouchHelper(new SwipeToDelete(this, position -> deleteWithUndo(adapter.pathAt(position))))
-                .attachToRecyclerView(list);
+        swipe = new ItemTouchHelper(new SwipeToDelete(this, position -> deleteWithUndo(adapter.pathAt(position))));
+        swipe.attachToRecyclerView(list);
         // a note added at the top (a new note), or moved there (just edited),
         // would otherwise stay above the visible rows: RecyclerView keeps showing
         // the rows that were there
@@ -133,6 +155,11 @@ public class MainActivity extends AppCompatActivity {
         Notes.Task running = Notes.running();
         if (running != null) {
             follow(running);
+            return;
+        }
+        if (texts != null) {
+            // back from home during a search
+            showResults();
             return;
         }
         loadNotes(false);
@@ -225,7 +252,7 @@ public class MainActivity extends AppCompatActivity {
         List<NoteRow> shown = new ArrayList<>();
         for (String path : notes) {
             if (!path.equals(hidden)) {
-                shown.add(new NoteRow(path, lastEdits.get(path)));
+                shown.add(new NoteRow(path, lastEdits.get(path), null));
             }
         }
         RecyclerView list = findViewById(R.id.notes);
@@ -234,6 +261,10 @@ public class MainActivity extends AppCompatActivity {
 
     /** Takes the note off the list and offers to undo. Nothing is deleted yet. */
     private void deleteWithUndo(String note) {
+        if (texts != null) {
+            // e.g. a screen reader's action: a search allows no delete
+            return;
+        }
         // only the last delete can be undone
         commitDelete();
         pendingDelete = note;
@@ -294,7 +325,112 @@ public class MainActivity extends AppCompatActivity {
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
         getMenuInflater().inflate(R.menu.main, menu);
+        MenuItem search = menu.findItem(R.id.search);
+        searchItem = search;
+        // set in the menu's file
+        SearchView box = (SearchView) Objects.requireNonNull(search.getActionView());
+        box.setQueryHint(getString(R.string.search_hint));
+        box.setOnQueryTextListener(new SearchView.OnQueryTextListener() {
+            @Override
+            public boolean onQueryTextSubmit(String typed) {
+                // the results are already shown: only hide the keyboard
+                box.clearFocus();
+                return true;
+            }
+
+            @Override
+            public boolean onQueryTextChange(String typed) {
+                query = typed;
+                if (texts != null) {
+                    showResults();
+                }
+                return true;
+            }
+        });
+        search.setOnActionExpandListener(new MenuItem.OnActionExpandListener() {
+            @Override
+            public boolean onMenuItemActionExpand(MenuItem item) {
+                menu.findItem(R.id.sync).setVisible(false);
+                menu.findItem(R.id.settings).setVisible(false);
+                startSearch();
+                return true;
+            }
+
+            @Override
+            public boolean onMenuItemActionCollapse(MenuItem item) {
+                endSearch();
+                // made again, with every item: showing the hidden ones again
+                // here also hides the search icon
+                invalidateOptionsMenu();
+                return true;
+            }
+        });
         return true;
+    }
+
+    /**
+     * Search mode: only opening a result is allowed. Reads the contents of the
+     * notes once, for every search typed until it closes.
+     */
+    private void startSearch() {
+        commitDelete();
+        findViewById(R.id.new_note).setVisibility(View.GONE);
+        if (swipe != null) {
+            swipe.attachToRecyclerView(null);
+        }
+        long start = System.nanoTime();
+        NoteStore store = Notes.store(this);
+        Map<String, @Nullable String> read = new HashMap<>();
+        for (String path : notes) {
+            try {
+                read.put(path, store.read(path).content());
+            } catch (NotTextException e) {
+                read.put(path, null);
+            } catch (IOException | IllegalArgumentException e) {
+                // searched by name only
+                LOG.log(Level.WARNING, "note not read for the search: " + path, e);
+                read.put(path, null);
+            }
+        }
+        LOG.info("search opened, notes read: " + read.size() + ", in " + (System.nanoTime() - start) / 1_000_000
+                + " ms");
+        texts = read;
+        query = "";
+        showResults();
+    }
+
+    /** Back to the main list. */
+    private void endSearch() {
+        texts = null;
+        query = "";
+        findViewById(R.id.new_note).setVisibility(View.VISIBLE);
+        if (swipe != null) {
+            swipe.attachToRecyclerView(findViewById(R.id.notes));
+        }
+        loadNotes(true);
+    }
+
+    /**
+     * The notes matching {@link #query}, in the list's order, each with the
+     * content around its first match. Nothing typed: no note.
+     */
+    private void showResults() {
+        Map<String, @Nullable String> read = texts;
+        if (read == null) {
+            return;
+        }
+        Search search = new Search(query);
+        List<NoteRow> results = new ArrayList<>();
+        for (String path : notes) {
+            String text = read.get(path);
+            if (search.matches(Note.name(path), text)) {
+                Search.Match match = text == null ? null : search.firstIn(text);
+                results.add(new NoteRow(path, lastEdits.get(path),
+                        text == null || match == null ? null : Search.snippet(text, match)));
+            }
+        }
+        RecyclerView list = findViewById(R.id.notes);
+        adapter.submitList(results, () -> list.scrollToPosition(0));
     }
 
     @Override
@@ -367,6 +503,11 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void openNote(String path) {
+        MenuItem search = searchItem;
+        if (search != null && search.isActionViewExpanded()) {
+            // coming back from the note shows the main list
+            search.collapseActionView();
+        }
         Intent intent = new Intent(this, NoteActivity.class);
         intent.putExtra(NoteActivity.EXTRA_PATH, path);
         startActivity(intent);

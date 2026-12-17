@@ -39,6 +39,8 @@
     <string name="settings_author">Author of the commits</string>
     <string name="settings_author_name">Name</string>
     <string name="settings_author_email">Email</string>
+    <string name="search">Search</string>
+    <string name="search_hint">Search notes</string>
     <string name="sync">Sync</string>
     <string name="sync_running">Syncing…</string>
     <string name="dates_reading">Reading the history…</string>
