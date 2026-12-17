@@ -4,9 +4,14 @@ import java.time.Instant;
 import java.util.function.Consumer;
 
 import com.sully_vian.gitkeep.core.Note;
+import com.sully_vian.gitkeep.core.Search;
 
 import android.content.res.ColorStateList;
+import android.graphics.Typeface;
+import android.text.SpannableString;
+import android.text.Spanned;
 import android.text.format.DateUtils;
+import android.text.style.StyleSpan;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -18,8 +23,9 @@ import androidx.recyclerview.widget.ListAdapter;
 import androidx.recyclerview.widget.RecyclerView;
 
 /**
- * Rows of the note list: each note's name, then its tag and when it was last
- * edited. {@link #submitList} compares the new list with the old one, so that
+ * Rows of the note list: each note's name, in a search the content around the
+ * match, then its tag and when it was last edited. {@link #submitList} compares
+ * the new list with the old one, so that
  * only the changed rows are redrawn.
  */
 final class NoteAdapter extends ListAdapter<NoteRow, NoteAdapter.Row> {
@@ -85,6 +91,17 @@ final class NoteAdapter extends ListAdapter<NoteRow, NoteAdapter.Row> {
         String path = item.path();
         row.name.setText(Note.name(path));
 
+        Search.Snippet snippet = item.snippet();
+        if (snippet != null) {
+            SpannableString text = new SpannableString(snippet.text());
+            text.setSpan(new StyleSpan(Typeface.BOLD), snippet.start(), snippet.end(),
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            row.snippet.setText(text);
+            row.snippet.setVisibility(View.VISIBLE);
+        } else {
+            row.snippet.setVisibility(View.GONE);
+        }
+
         Instant edited = item.edited();
         if (edited != null) {
             CharSequence lastEdited = DateUtils.getRelativeTimeSpanString(edited.toEpochMilli(),
@@ -110,12 +127,14 @@ final class NoteAdapter extends ListAdapter<NoteRow, NoteAdapter.Row> {
 
     static final class Row extends RecyclerView.ViewHolder {
         final TextView name;
+        final TextView snippet;
         final TextView lastEdited;
         final TextView tag;
 
         Row(View view) {
             super(view);
             name = view.findViewById(R.id.name);
+            snippet = view.findViewById(R.id.snippet);
             lastEdited = view.findViewById(R.id.last_edited);
             tag = view.findViewById(R.id.tag);
         }

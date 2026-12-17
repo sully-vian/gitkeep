@@ -51,6 +51,12 @@ public class NoteActivity extends AppCompatActivity {
     public static final String EXTRA_PATH = "com.sully_vian.gitkeep.extra.PATH";
 
     /**
+     * Where a search found the note's content, as a position in it: the note
+     * opens scrolled so that it's in view. Without it, the note opens at the top.
+     */
+    public static final String EXTRA_MATCH = "com.sully_vian.gitkeep.extra.MATCH";
+
+    /**
      * Saved state across a rebuilt screen (dark mode switched…) or the app being
      * killed in the background:
      * the note's path, so that a new note stays the same note instead of
@@ -108,6 +114,11 @@ public class NoteActivity extends AppCompatActivity {
             // restored (a rebuilt screen, the app killed in the background): the fields
             // get back what was typed by themselves
             openNote(path, notWrittenYet, !restored);
+            int match = getIntent().getIntExtra(EXTRA_MATCH, -1);
+            if (!restored && match >= 0 && match <= body.length()) {
+                // once laid out: no cursor, no keyboard, only scrolled
+                body.post(() -> body.bringPointIntoView(match));
+            }
         }
 
         body.addTextChangedListener(new TextWatcher() {

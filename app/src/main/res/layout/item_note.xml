@@ -17,6 +17,17 @@
         android:maxLines="1"
         android:textAppearance="?attr/textAppearanceBodyLarge" />
 
+    <!-- in a search: the note's line holding the first match, the match in bold -->
+    <TextView
+        android:id="@+id/snippet"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:maxLines="2"
+        android:textAppearance="?attr/textAppearanceBodyMedium"
+        android:textColor="?android:attr/textColorSecondary"
+        android:visibility="gone" />
+
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

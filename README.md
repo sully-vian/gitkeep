@@ -18,7 +18,7 @@ gitkeep follows the [suckless philosophy](https://suckless.org/philosophy/) and 
 
 ## Notes
 
-A note is a file, and the app works like a file system: nothing is read from a note's content, and nothing is added to it.
+A note is a file, and the app works like a file system: nothing is taken from a note's content (no title, header or tags), and nothing is added to it. The content is only shown, edited and searched.
 
 - **Name:** the file name, extension included (`Groceries.md`, `todo.txt`, `Ideas`). The app adds no extension.
 - **Tag:** the folder path (`work/meetings/Standup.md` is tagged `work/meetings`); none at the root. Folders nest, and a tag includes its subfolders when filtering.
@@ -33,7 +33,9 @@ Two devices can still create the same path before they sync; their merge joins t
 
 The list shows each note's name, tag and last edit, last edited first, with notes never committed on top. The editor shows the name, checked while typed, and the whole file; the note is renamed when the editor is left (closed, home, another app, but not when Android rebuilds the screen, e.g. for a switch to dark mode), unless the name is refused: it then keeps its name, a message says so, and the field shows the name again. A new note left empty isn't created, even with a name typed; a message says so too. The app is portrait only.
 
-In the app, a note is a `Note(path, content)`, with `name()` and `tag()` taken from the path. `NoteStore` lists, reads, writes, moves and deletes notes. Listing reads no file, since a repository may hold large photos or PDFs: a note's content is read when it's opened. A write goes through a temp file renamed over the note, so a crash never leaves half a note.
+Search opens from the list's app bar. Each word typed must match the start of a word in a note's name or content (`gro` finds "groceries", `ceries` doesn't), every word is required, case-insensitive and accent-sensitive (`cafe` doesn't find "café"); the tag isn't searched. Results update at each keystroke, in the list's order, each with the line around its first match in the content, the match in bold. An empty search shows no note. The notes' contents are read once when the search opens (a file that isn't text is searched by name only) and kept until it closes: a search allows nothing but opening a result, so no file changes meanwhile. A result opens scrolled to the match shown in its line; coming back shows the main list.
+
+In the app, a note is a `Note(path, content)`, with `name()` and `tag()` taken from the path. `NoteStore` lists, reads, writes, moves and deletes notes. Listing reads no file, since a repository may hold large photos or PDFs: a note's content is read when it's opened, or when a search opens. A write goes through a temp file renamed over the note, so a crash never leaves half a note.
 
 ## Git library
 
@@ -130,7 +132,7 @@ On the first sync with a remote (or a new URL, which forgets the old one):
 
 - **Java only,** no Kotlin; Gradle scripts in Groovy. Android Views with Material Components, no Jetpack Compose (it requires Kotlin). JGit for git, JUnit for tests. No Android Studio needed: `./gradlew` and `adb`, wrapped in the Makefile.
 - **No server anywhere in the app.** The only remote server is the git host.
-- **Logic in `core`,** plain Java with no `android.*` imports, tested on the JVM (`make test`): `NoteStore` (the notes folder), `GitRepo` and `GitDates` (JGit), `SyncManager` (commit, fetch, merge, push), `UnionMerge` (conflicts). The phone is slow to test on; the JVM is fast.
+- **Logic in `core`,** plain Java with no `android.*` imports, tested on the JVM (`make test`): `NoteStore` (the notes folder), `GitRepo` and `GitDates` (JGit), `SyncManager` (commit, fetch, merge, push), `UnionMerge` (conflicts), `Search` (matching words in a note). The phone is slow to test on; the JVM is fast.
 - **`app` stays thin:** activities and adapters only call `core`.
 - **Fixtures** (`fixtures/`) are test notes of every kind, used by the JVM tests and copied into an empty notes folder by debug builds. A bug found with a kind of file gets a fixture.
 
