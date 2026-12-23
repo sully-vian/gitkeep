@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- the logo's orange, the same in light and dark mode -->
+    <color name="logo">#F15335</color>
+
+    <!-- behind the app icon's nib: the color of the app's top bar, which the
+         theme calls colorSurfaceContainer. A launcher draws icons without the
+         app's theme, so the icon names Material's color itself (not declared
+         public by Material: a rename fails the build). The dark one is in
+         values-night. -->
+    <color name="ic_launcher_background">@color/m3_sys_color_light_surface_container</color>
+</resources>

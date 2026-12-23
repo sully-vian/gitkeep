@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app's icon: an orange pen nib whose slit is a git branch, on the color of
+     the app's top bar, light or dark with the system's theme. Every phone from
+     Android 8 (minSdk 26) shapes it with its launcher's mask.
+     Themed icons (Android 13) tint the nib's shape. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_launcher_background" />
+    <foreground android:drawable="@drawable/ic_logo" />
+    <monochrome android:drawable="@drawable/ic_logo" />
+</adaptive-icon>

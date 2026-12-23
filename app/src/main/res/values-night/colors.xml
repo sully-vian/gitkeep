@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- behind the app icon's nib: the color of the app's dark top bar -->
+    <color name="ic_launcher_background">@color/m3_sys_color_dark_surface_container</color>
+</resources>
