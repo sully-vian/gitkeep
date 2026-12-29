@@ -3,8 +3,9 @@
 build/
 .kotlin/
 
-# Machine-specific SDK path
+# Machine-specific SDK path, and the SDK `make setup` puts in the project
 local.properties
+.android-sdk/
 
 # IDEs (jdtls / Eclipse metadata, IntelliJ)
 .project
