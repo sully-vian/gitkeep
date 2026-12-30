@@ -38,6 +38,7 @@ release: ## Signed APK of the tagged commit, in build/
 	@test -n "$(VERSION)" || { echo "The commit has no vX.Y.Z tag" >&2; exit 1; }
 	@test -n "$$GITKEEP_KEYSTORE" -a -n "$$GITKEEP_KEYSTORE_PASSWORD" || { echo "Set GITKEEP_KEYSTORE and GITKEEP_KEYSTORE_PASSWORD" >&2; exit 1; }
 	$(GRADLEW) :app:assembleRelease -PreleaseVersion=$(VERSION)
+	mkdir -p build
 	cp app/build/outputs/apk/release/app-release.apk build/gitkeep-$(VERSION).apk
 
 test: ## JVM unit tests (no phone needed)
