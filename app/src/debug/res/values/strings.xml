@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- tells the debug app from the release one, installed side by side -->
+    <string name="app_name">gitkeep debug</string>
+</resources>

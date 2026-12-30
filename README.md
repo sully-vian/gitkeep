@@ -136,6 +136,12 @@ On the first sync with a remote (or a new URL, which forgets the old one):
 - **`app` stays thin:** activities and adapters only call `core`.
 - **Fixtures** (`fixtures/`) are test notes of every kind, used by the JVM tests and copied into an empty notes folder by debug builds. A bug found with a kind of file gets a fixture.
 
+## Releases
+
+- **APKs on [GitHub Releases](https://github.com/sully-vian/gitkeep/releases),** no store. Pushing a tag `vX.Y.Z` publishes one; the tag is the version.
+- **One signing key, forever:** Android only updates an app with an APK signed by the same key. It's never in the repository, and secrets can't be read back: keep a backup.
+- **Debug builds are a separate app,** "gitkeep debug", so they install next to the release app.
+
 ## Security
 
 - **Credentials** (the token, and an SSH key if ever added) are encrypted with the Android Keystore, never stored in plain preferences.

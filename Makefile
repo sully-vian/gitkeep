@@ -1,6 +1,6 @@
 SHELL = bash
 GRADLEW = ./gradlew
-APP_ID = com.sully_vian.gitkeep
+APP_ID = com.sully_vian.gitkeep.debug
 CYAN = $(shell tput setaf 6 2>/dev/null)
 RESET = $(shell tput sgr0 2>/dev/null)
 
@@ -10,7 +10,10 @@ CMDLINE_TOOLS = commandlinetools-linux-17093898_latest.zip
 SDKMANAGER = $(SDK)/cmdline-tools/latest/bin/sdkmanager --sdk_root=$(SDK)
 ADB = $(SDK)/platform-tools/adb
 
-.PHONY: help setup build test check format install run logs logfile notes clean
+# 1.2.3 when the commit has the tag v1.2.3
+VERSION = $(patsubst v%,%,$(shell git describe --tags --exact-match --match 'v[0-9]*' 2>/dev/null))
+
+.PHONY: help setup build release test check format install run logs logfile notes clean
 
 .DEFAULT_GOAL := help
 
@@ -31,6 +34,12 @@ setup: ## Install Android SDK locally
 build: ## Debug APK, no phone needed
 	$(GRADLEW) :app:assembleDebug
 
+release: ## Signed APK of the tagged commit, in build/
+	@test -n "$(VERSION)" || { echo "The commit has no vX.Y.Z tag" >&2; exit 1; }
+	@test -n "$$GITKEEP_KEYSTORE" -a -n "$$GITKEEP_KEYSTORE_PASSWORD" || { echo "Set GITKEEP_KEYSTORE and GITKEEP_KEYSTORE_PASSWORD" >&2; exit 1; }
+	$(GRADLEW) :app:assembleRelease -PreleaseVersion=$(VERSION)
+	cp app/build/outputs/apk/release/app-release.apk build/gitkeep-$(VERSION).apk
+
 test: ## JVM unit tests (no phone needed)
 	$(GRADLEW) test --rerun
 
@@ -44,7 +53,7 @@ install: ## Build and install the debug APK on the phone
 	$(GRADLEW) :app:installDebug
 
 run: install ## Build, install and launch on the phone
-	$(ADB) shell am start -n $(APP_ID)/.MainActivity
+	$(ADB) shell am start -n $(APP_ID)/com.sully_vian.gitkeep.MainActivity
 
 logs: ## Logs from the running app
 	$(ADB) logcat --pid $$($(ADB) shell pidof -s $(APP_ID))
