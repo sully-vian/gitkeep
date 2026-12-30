@@ -60,11 +60,13 @@ Each time the repository is opened, also one cloned or made by hand:
 - automatic garbage collection is turned off (`gc.auto = 0`), see above;
 - a missing `.gitattributes` or `.gitignore` is written back, and one without a line above gets it added, after the user's own lines; this is committed with the next commit;
 - a `.git/index.lock` is deleted. The app is the only program writing to the repository, from a single thread, so a lock found then was left by a commit killed halfway, and would make every later commit fail;
-- the author of the settings is written to the repository's config (`user.name`, `user.email`). JGit looks there for the name it writes in the branch's log; without it, it makes one up from the phone's host name, a network lookup that Android refuses on the main thread, and the commit fails.
+- the app's author, `gitkeep <gitkeep@localhost>`, is written to the repository's config (`user.name`, `user.email`). JGit looks there for the name it writes in the branch's log; without it, it makes one up from the phone's host name, a network lookup that Android refuses on the main thread, and the commit fails.
 
 ### Commits
 
 A commit takes every change of the work tree since the last one. The app commits when the editor is left (not on each autosave, nor when Android rebuilds the screen), once the "Undo" of a delete is gone, and at launch for anything left uncommitted. A note renamed in the editor is moved when the editor is left, then committed.
+
+The author is always `gitkeep <gitkeep@localhost>`, on any phone: no setting. Commits made on a computer keep their own author, so `git log` tells which came from the app.
 
 Messages name the files by their path, never their content: `Edit Groceries.md` for one file, else a summary and one line per file. A delete and an add with similar content are a rename (git's rename detection):
 
@@ -95,7 +97,7 @@ The Sync button is in the list's app bar; until a remote is set, it opens the se
 
 ### Settings and the token
 
-Settings (list menu) hold the HTTPS URL, the username, the token, and the commits' author (`gitkeep <gitkeep@localhost>` when empty). All but the token are plain preferences. The token is encrypted (AES-256-GCM) with an Android Keystore key that only this app can use; a token that can't be decrypted (e.g. app data restored on another phone) counts as not set. The screen only shows whether a token is set.
+Settings (list menu) hold the HTTPS URL, the username and the token. The URL and username are plain preferences. The token is encrypted (AES-256-GCM) with an Android Keystore key that only this app can use; a token that can't be decrypted (e.g. app data restored on another phone) counts as not set. The screen only shows whether a token is set.
 
 ### Conflicts
 

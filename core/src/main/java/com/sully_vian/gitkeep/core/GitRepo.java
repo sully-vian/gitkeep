@@ -108,8 +108,8 @@ public final class GitRepo implements AutoCloseable {
 
     private final Path dir;
     private final Git git;
-    private String authorName;
-    private String authorEmail;
+    private final String authorName;
+    private final String authorEmail;
     private final Clock clock;
 
     /** The dates as last read. */
@@ -572,16 +572,6 @@ public final class GitRepo implements AutoCloseable {
         } catch (IOException e) {
             LOG.log(Level.WARNING, "dates not saved", e);
         }
-    }
-
-    /**
-     * Sets the author and committer of the next commits, e.g. after a change in
-     * the settings.
-     */
-    public void setAuthor(String name, String email) throws IOException {
-        authorName = name;
-        authorEmail = email;
-        writeAuthor();
     }
 
     /** The app's author, now. */
