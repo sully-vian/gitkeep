@@ -1,14 +1,8 @@
 package com.sully_vian.gitkeep;
 
-import java.io.IOException;
-import java.util.logging.Level;
-import java.util.logging.Logger;
-
-import org.eclipse.jgit.api.errors.GitAPIException;
 import org.jspecify.annotations.Nullable;
 
 import android.content.Context;
-import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.text.InputType;
 import androidx.appcompat.app.ActionBar;
@@ -17,13 +11,8 @@ import androidx.preference.EditTextPreference;
 import androidx.preference.PreferenceDataStore;
 import androidx.preference.PreferenceFragmentCompat;
 
-/**
- * The settings: the remote repository and its credentials, and the author of
- * the commits.
- */
+/** The settings: the remote repository and its credentials. */
 public class SettingsActivity extends AppCompatActivity {
-
-    private static final Logger LOG = Logger.getLogger(SettingsActivity.class.getName());
 
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
@@ -45,8 +34,7 @@ public class SettingsActivity extends AppCompatActivity {
         return true;
     }
 
-    public static class SettingsFragment extends PreferenceFragmentCompat
-            implements SharedPreferences.OnSharedPreferenceChangeListener {
+    public static class SettingsFragment extends PreferenceFragmentCompat {
 
         @Override
         public void onCreatePreferences(@Nullable Bundle savedInstanceState, @Nullable String rootKey) {
@@ -57,11 +45,6 @@ public class SettingsActivity extends AppCompatActivity {
             if (url != null) {
                 url.setOnBindEditTextListener(field -> field.setInputType(
                         InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI));
-            }
-            EditTextPreference email = findPreference(Settings.AUTHOR_EMAIL);
-            if (email != null) {
-                email.setOnBindEditTextListener(field -> field.setInputType(
-                        InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS));
             }
 
             EditTextPreference token = findPreference(Settings.TOKEN);
@@ -84,41 +67,6 @@ public class SettingsActivity extends AppCompatActivity {
                 // whether one is saved, never the token itself
                 token.setSummaryProvider(preference -> getString(
                         TokenStore.get(app) == null ? R.string.token_not_set : R.string.token_set));
-            }
-        }
-
-        @Override
-        public void onResume() {
-            super.onResume();
-            SharedPreferences prefs = getPreferenceManager().getSharedPreferences();
-            if (prefs != null) {
-                prefs.registerOnSharedPreferenceChangeListener(this);
-            }
-        }
-
-        @Override
-        public void onPause() {
-            super.onPause();
-            SharedPreferences prefs = getPreferenceManager().getSharedPreferences();
-            if (prefs != null) {
-                prefs.unregisterOnSharedPreferenceChangeListener(this);
-            }
-        }
-
-        /** A new author signs the next commits. */
-        @Override
-        public void onSharedPreferenceChanged(@Nullable SharedPreferences prefs, @Nullable String key) {
-            if (!Settings.AUTHOR_NAME.equals(key) && !Settings.AUTHOR_EMAIL.equals(key)) {
-                return;
-            }
-            Context app = requireContext().getApplicationContext();
-            String name = Settings.authorName(app);
-            String email = Settings.authorEmail(app);
-            try {
-                Notes.git(app).setAuthor(name, email);
-                LOG.info("author changed");
-            } catch (IOException | GitAPIException | RuntimeException e) {
-                LOG.log(Level.SEVERE, "author not changed", e);
             }
         }
     }

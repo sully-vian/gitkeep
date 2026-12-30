@@ -20,17 +20,4 @@
             app:title="@string/settings_token"
             app:dialogMessage="@string/settings_token_hint" />
     </PreferenceCategory>
-
-    <PreferenceCategory app:title="@string/settings_author">
-
-        <EditTextPreference
-            app:key="author_name"
-            app:title="@string/settings_author_name"
-            app:useSimpleSummaryProvider="true" />
-
-        <EditTextPreference
-            app:key="author_email"
-            app:title="@string/settings_author_email"
-            app:useSimpleSummaryProvider="true" />
-    </PreferenceCategory>
 </PreferenceScreen>

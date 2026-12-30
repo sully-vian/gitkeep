@@ -34,6 +34,9 @@ final class Notes {
 
     private static final Logger LOG = Logger.getLogger(Notes.class.getName());
 
+    private static final String AUTHOR_NAME = "gitkeep";
+    private static final String AUTHOR_EMAIL = "gitkeep@localhost";
+
     /** The long tasks: the only work off the main thread. */
     static final ExecutorService NETWORK = Executors.newSingleThreadExecutor();
 
@@ -71,8 +74,7 @@ final class Notes {
     static GitRepo git(Context context) throws IOException, GitAPIException {
         GitRepo repo = git;
         if (repo == null) {
-            repo = GitRepo.open(dir(context), Settings.authorName(context), Settings.authorEmail(context),
-                    Clock.systemDefaultZone());
+            repo = GitRepo.open(dir(context), AUTHOR_NAME, AUTHOR_EMAIL, Clock.systemDefaultZone());
             git = repo;
         }
         return repo;

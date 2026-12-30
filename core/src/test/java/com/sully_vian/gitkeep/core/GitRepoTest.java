@@ -196,8 +196,9 @@ class GitRepoTest {
             // JGit then never looks up the host name for the reflog
             assertEquals(TestGit.NAME, repo.repository().getConfig().getString("user", null, "name"));
             assertEquals(TestGit.EMAIL, repo.repository().getConfig().getString("user", null, "email"));
-            repo.setAuthor("Other", "other@localhost");
         }
+        // a repository opened by another author
+        GitRepo.open(dir, "Other", "other@localhost", TestGit.clock(TestGit.T0)).close();
         try (Git git = Git.open(dir.toFile())) {
             assertEquals("Other", git.getRepository().getConfig().getString("user", null, "name"));
             assertEquals("other@localhost", git.getRepository().getConfig().getString("user", null, "email"));
