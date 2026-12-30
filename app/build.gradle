@@ -3,6 +3,19 @@ plugins {
     id 'net.ltgt.errorprone'
 }
 
+// "1.2.3" gives 10203: it rises with the tags, as updates require
+int releaseVersionCode() {
+    String version = findProperty('releaseVersion')
+    if (version == null) {
+        return 1
+    }
+    def match = version =~ /^(\d+)\.(\d{1,2})\.(\d{1,2})$/
+    if (!match.matches()) {
+        throw new GradleException("releaseVersion must be X.Y.Z, minor and patch below 100: ${version}")
+    }
+    return match.group(1).toInteger() * 10000 + match.group(2).toInteger() * 100 + match.group(3).toInteger()
+}
+
 android {
     namespace = 'com.sully_vian.gitkeep'
     compileSdk = 36
@@ -11,8 +24,30 @@ android {
         applicationId = 'com.sully_vian.gitkeep'
         minSdk = 26 // Android 8.0: java.nio.file (JGit) and java.time are available
         targetSdk = 36
-        versionCode = 1
-        versionName = '0.1.0'
+        versionCode = releaseVersionCode()
+        versionName = findProperty('releaseVersion') ?: 'dev'
+    }
+
+    // from the environment, never the repository
+    signingConfigs {
+        release {
+            def keystore = System.getenv('GITKEEP_KEYSTORE')
+            storeFile = keystore ? file(keystore) : null
+            storePassword = System.getenv('GITKEEP_KEYSTORE_PASSWORD')
+            keyAlias = 'gitkeep'
+            // PKCS12, keytool's default: one password
+            keyPassword = System.getenv('GITKEEP_KEYSTORE_PASSWORD')
+        }
+    }
+
+    buildTypes {
+        // installs next to the release app
+        debug {
+            applicationIdSuffix = '.debug'
+        }
+        release {
+            signingConfig = signingConfigs.release
+        }
     }
 
     compileOptions {
