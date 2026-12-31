@@ -19,11 +19,13 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.Editable;
+import android.text.Layout;
 import android.text.TextWatcher;
 import android.widget.EditText;
 import android.widget.Toast;
 import androidx.annotation.StringRes;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.widget.NestedScrollView;
 
 /**
  * The note editor: the note's name, and its whole content. The content saves by
@@ -79,6 +81,9 @@ public class NoteActivity extends AppCompatActivity {
     private EditText name;
     private EditText body;
 
+    /** Scrolls the body: a text field scrolling itself doesn't fling. */
+    private NestedScrollView bodyScroll;
+
     /**
      * The note as it is on disk (as last read or written). Null until the note
      * is read: nothing is saved before that.
@@ -98,6 +103,7 @@ public class NoteActivity extends AppCompatActivity {
         nameLayout = findViewById(R.id.name_layout);
         name = findViewById(R.id.name);
         body = findViewById(R.id.body);
+        bodyScroll = findViewById(R.id.body_scroll);
 
         store = Notes.store(this);
         String path = getIntent().getStringExtra(EXTRA_PATH);
@@ -116,8 +122,15 @@ public class NoteActivity extends AppCompatActivity {
             openNote(path, notWrittenYet, !restored);
             int match = getIntent().getIntExtra(EXTRA_MATCH, -1);
             if (!restored && match >= 0 && match <= body.length()) {
-                // once laid out: no cursor, no keyboard, only scrolled
-                body.post(() -> body.bringPointIntoView(match));
+                // once laid out: no cursor, no keyboard, only scrolled to the match's line
+                body.post(() -> {
+                    Layout layout = body.getLayout();
+                    if (layout == null) {
+                        LOG.warning("body not laid out: not scrolled to the match");
+                        return;
+                    }
+                    bodyScroll.scrollTo(0, layout.getLineTop(layout.getLineForOffset(match)));
+                });
             }
         }
 

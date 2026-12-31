@@ -28,19 +28,28 @@
             android:textAppearance="?attr/textAppearanceTitleLarge" />
     </com.google.android.material.textfield.TextInputLayout>
 
-    <EditText
-        android:id="@+id/body"
+    <!-- the scroll view scrolls the text, not the text field: a text field doesn't
+         fling. fillViewport: a tap below a short text still lands in the field -->
+    <androidx.core.widget.NestedScrollView
+        android:id="@+id/body_scroll"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:background="@null"
-        android:fontFamily="monospace"
-        android:gravity="top|start"
-        android:hint="@string/body_hint"
-        android:importantForAutofill="no"
-        android:inputType="textMultiLine|textCapSentences"
+        android:fillViewport="true"
         android:paddingTop="16dp"
-        android:scrollbars="vertical"
-        android:textAppearance="?attr/textAppearanceBodyMedium" />
+        android:scrollbars="vertical">
+
+        <EditText
+            android:id="@+id/body"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@null"
+            android:fontFamily="monospace"
+            android:gravity="top|start"
+            android:hint="@string/body_hint"
+            android:importantForAutofill="no"
+            android:inputType="textMultiLine|textCapSentences"
+            android:textAppearance="?attr/textAppearanceBodyMedium" />
+    </androidx.core.widget.NestedScrollView>
 
 </LinearLayout>
