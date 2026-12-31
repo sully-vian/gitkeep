@@ -39,6 +39,8 @@
         android:paddingTop="16dp"
         android:scrollbars="vertical">
 
+        <!-- emojiCompatEnabled off: emoji2 reports each keystroke as a change of the
+             whole text, so the field lays out the whole note again on every letter -->
         <EditText
             android:id="@+id/body"
             android:layout_width="match_parent"
@@ -49,7 +51,8 @@
             android:hint="@string/body_hint"
             android:importantForAutofill="no"
             android:inputType="textMultiLine|textCapSentences"
-            android:textAppearance="?attr/textAppearanceBodyMedium" />
+            android:textAppearance="?attr/textAppearanceBodyMedium"
+            app:emojiCompatEnabled="false" />
     </androidx.core.widget.NestedScrollView>
 
 </LinearLayout>
