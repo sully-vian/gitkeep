@@ -3,6 +3,8 @@ package com.sully_vian.gitkeep;
 import java.time.Instant;
 import java.util.function.Consumer;
 
+import org.jspecify.annotations.Nullable;
+
 import com.sully_vian.gitkeep.core.Note;
 import com.sully_vian.gitkeep.core.Search;
 
@@ -31,15 +33,15 @@ import androidx.recyclerview.widget.RecyclerView;
 final class NoteAdapter extends ListAdapter<NoteRow, NoteAdapter.Row> {
 
     private final Consumer<String> onClick;
-    private final Consumer<String> onDelete;
+    private final @Nullable Consumer<String> onDelete;
 
     /**
      * @param onClick  called with the tapped note's path
      * @param onDelete called with the path of the note to delete, when chosen from
-     *                 a screen
-     *                 reader's actions (swiping is hard to do with one)
+     *                 a screen reader's actions (swiping is hard to do with one);
+     *                 null for rows that can't be deleted
      */
-    NoteAdapter(Consumer<String> onClick, Consumer<String> onDelete) {
+    NoteAdapter(Consumer<String> onClick, @Nullable Consumer<String> onDelete) {
         super(new DiffUtil.ItemCallback<NoteRow>() {
             @Override
             public boolean areItemsTheSame(@NonNull NoteRow a, @NonNull NoteRow b) {
@@ -62,11 +64,14 @@ final class NoteAdapter extends ListAdapter<NoteRow, NoteAdapter.Row> {
         View view = LayoutInflater.from(parent.getContext()).inflate(R.layout.item_note, parent, false);
         Row row = new Row(view);
         view.setOnClickListener(v -> withNote(row, onClick));
-        ViewCompat.addAccessibilityAction(view, parent.getContext().getString(R.string.delete),
-                (v, arguments) -> {
-                    withNote(row, onDelete);
-                    return true;
-                });
+        Consumer<String> delete = onDelete;
+        if (delete != null) {
+            ViewCompat.addAccessibilityAction(view, parent.getContext().getString(R.string.delete),
+                    (v, arguments) -> {
+                        withNote(row, delete);
+                        return true;
+                    });
+        }
         return row;
     }
 
