@@ -13,7 +13,7 @@ import com.sully_vian.gitkeep.core.Search;
  *
  * @param path    the note's path, e.g. "work/Standup.md"
  * @param edited  the time of the last commit that changed the note; null when
- *                it was never committed
+ *                it was never committed, or in a search, which shows no date
  * @param snippet in a search, the content around the first match; null outside
  *                a search, or when only the name matches
  */
