@@ -1,7 +1,6 @@
 package com.sully_vian.gitkeep;
 
 import java.io.IOException;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -10,10 +9,8 @@ import java.util.Objects;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
-import org.eclipse.jgit.api.errors.GitAPIException;
 import org.jspecify.annotations.Nullable;
 
-import com.sully_vian.gitkeep.core.GitRepo;
 import com.sully_vian.gitkeep.core.NotTextException;
 import com.sully_vian.gitkeep.core.Note;
 import com.sully_vian.gitkeep.core.NoteStore;
@@ -29,8 +26,9 @@ import androidx.appcompat.widget.SearchView;
 import androidx.recyclerview.widget.RecyclerView;
 
 /**
- * The search: the notes whose name or content matches the words typed, in the
- * list's order, each with the line around its first match. Tapping a result
+ * The search: the notes whose name or content matches the words typed, by
+ * path, each with the line around its first match. No dates: reading them from
+ * git isn't worth it to find a note. Tapping a result
  * opens it; back from the note shows the results again.
  */
 public class SearchActivity extends AppCompatActivity {
@@ -40,11 +38,8 @@ public class SearchActivity extends AppCompatActivity {
     // no delete here: a search only finds and opens notes
     private final NoteAdapter adapter = new NoteAdapter(this::openNote, null);
 
-    /** The notes, sorted like the list, as read when the screen came in front. */
+    /** The notes by path, as listed when the screen came in front. */
     private List<String> notes = new ArrayList<>();
-
-    /** When each note was last committed, by path. */
-    private Map<String, Instant> lastEdits = new HashMap<>();
 
     /**
      * Each note's content by path; null for a file that isn't text, searched by
@@ -115,7 +110,7 @@ public class SearchActivity extends AppCompatActivity {
         return true;
     }
 
-    /** Lists the notes, sorted like the list, and reads their contents. */
+    /** Lists the notes and reads their contents. */
     private void readNotes() {
         long start = System.nanoTime();
         NoteStore store = Notes.store(this);
@@ -127,8 +122,6 @@ public class SearchActivity extends AppCompatActivity {
             Toast.makeText(this, R.string.notes_not_listed, Toast.LENGTH_LONG).show();
             listed = new ArrayList<>();
         }
-        Map<String, Instant> edits = lastEdits();
-        listed.sort(Note.newestEditFirst(edits));
 
         Map<String, @Nullable String> read = new HashMap<>();
         for (String path : listed) {
@@ -143,33 +136,13 @@ public class SearchActivity extends AppCompatActivity {
             }
         }
         notes = listed;
-        lastEdits = edits;
         texts = read;
         LOG.info("notes read for the search: " + read.size() + ", in " + (System.nanoTime() - start) / 1_000_000
                 + " ms");
     }
 
     /**
-     * When each note was last edited, from git. The list has just read the dates
-     * before opening the search, so only the editor's commits can be new: few
-     * enough to read here. Too many anyway (dates that can't be read now), and
-     * the results are shown with the dates known.
-     */
-    private Map<String, Instant> lastEdits() {
-        try {
-            GitRepo git = Notes.git(this);
-            if (!git.updateDates()) {
-                LOG.warning("too many commits to read the dates for the search: dates as known");
-            }
-            return git.lastEdits();
-        } catch (IOException | GitAPIException | RuntimeException e) {
-            LOG.log(Level.SEVERE, "dates not read for the search", e);
-            return new HashMap<>();
-        }
-    }
-
-    /**
-     * The notes matching {@link #query}, in the list's order, each with the
+     * The notes matching {@link #query}, by path, each with the
      * content around its first match. Nothing typed: no note.
      *
      * @param toTop whether to scroll to the top once shown
@@ -181,7 +154,7 @@ public class SearchActivity extends AppCompatActivity {
             String text = texts.get(path);
             if (search.matches(Note.name(path), text)) {
                 Search.Match match = text == null ? null : search.firstIn(text);
-                results.add(new NoteRow(path, lastEdits.get(path),
+                results.add(new NoteRow(path, null,
                         text == null || match == null ? null : Search.snippet(text, match)));
             }
         }
